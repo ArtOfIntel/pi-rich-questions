@@ -1,7 +1,8 @@
 {
   "name": "jack-pi-rich-questions",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
+  "type": "module",
   "description": "Rich interactive question forms for Pi via ask_rich_questions.",
   "keywords": [
     "pi-package"
@@ -11,6 +12,20 @@
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*",
     "typebox": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "^0.80.10",
+    "@earendil-works/pi-coding-agent": "^0.80.10",
+    "@earendil-works/pi-tui": "^0.80.10",
+    "bun-types": "^1.3.9",
+    "typebox": "^1.1.38",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "test": "bun test",
+    "test:coverage": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run test:coverage"
   },
   "pi": {
     "extensions": [

@@ -1,38 +1,53 @@
 # pi-rich-questions
 
-Interactive detailed Q&A for pi without summarizing away context.
+Interactive detailed Q&A for Pi without summarizing away context.
 
 ## What it adds
 
-- `/answer-rich` — extracts questions from the last assistant message, preserving the detailed wording, explanations, recommendations, caveats, and option tradeoffs in the interactive UI.
-- `ask_rich_questions` — a tool the model can call when it needs structured user input with full context.
+- `/answer-rich` — extracts questions from the last assistant message, preserving detailed wording, explanations, recommendations, caveats, option notes, and tradeoffs.
+- `ask_rich_questions` — a tool the model can call for structured user input with full context.
 
-`/answer-rich` extracts question structure with `gpt-5.4-mini` only. It prefers `openai-codex/gpt-5.4-mini`, then falls back through other available `gpt-5.4-mini` providers. It requests low reasoning when the selected provider/model exposes a low-effort mapping; for `openai-codex/gpt-5.4-mini`, pi's `minimal` level maps to provider low effort.
+Both entry points require Pi's interactive TUI mode. RPC, JSON, and print modes receive an actionable error instead of attempting to open an unsupported custom component.
 
-If extraction fails or no authenticated `gpt-5.4-mini` provider is available, `/answer-rich` creates one broad multiline fallback question containing the full original assistant message instead of failing silently or using a different chat model.
+`/answer-rich` extracts question structure with `gpt-5.4-mini` only. It prefers `openai-codex/gpt-5.4-mini`, then falls back through other available `gpt-5.4-mini` providers. It requests low reasoning when the selected model supports it.
+
+If extraction fails or no authenticated extraction model is available, `/answer-rich` creates one broad multiline fallback question containing the full original assistant message.
 
 ## Design rules
 
 - Short labels are only for navigation.
-- The full question, context, recommendations, caveats, and option details remain visible.
-- Long text wraps instead of being intentionally clipped.
-- Questions and answers can be multi-line.
-- The review/submit screen always includes an optional multiline “Additional freeform text” box, appended after the structured answers.
+- Full questions, Markdown context, recommendations, caveats, and option details remain visible.
+- Width is ANSI/Unicode-safe, and long content is vertically scrollable.
+- Questions, custom answers, option notes, and additional text can be multiline.
+- Users can attach a separate response note to any predefined radio or checkbox option.
+- The review screen always includes an optional multiline “Additional freeform text” box.
+- Model-facing results are self-contained: every presented option is echoed in order with its label, stable value, recommendation and selection state, descriptions/details/presenter note, user note, followed by the selected answer.
 - Existing `pi-answer` and `pi-mono-ask-user-question` packages should remain disabled to avoid competing Q&A tools.
 
 ## Keys
 
 - `Ctrl+H` — toggle guide
 - `↑/↓` — move across options
-- `Enter` — select/continue/submit
+- `Enter` — select, continue, save a note, or submit
 - `Space` — toggle checkbox options
-- `Shift+Enter` — newline in text/custom answers and in the review-screen additional notes box
-- `Tab` / `→` — next question
-- `Shift+Tab` / `←` — previous question
-- `Esc` — cancel the interactive flow
+- `N` — add/edit a response note on the current predefined option
+- `Shift+Enter` — newline in text, custom answers, option notes, and additional text
+- `Tab` — next question; `→` also advances when an editor is not active
+- `Shift+Tab` — previous question; `←` also goes back when an editor is not active
+- `PgUp` / `PgDn` — scroll long form content
+- `←` / `→`, `↑` / `↓`, `Home` / `End`, `Ctrl+U` / `Ctrl+D` — retain normal Pi Editor behavior while editing
+- `Esc` — exit the active editor first; press again to cancel
+- `Ctrl+C` — cancel immediately from any state
+
+## Development
+
+```bash
+npm install
+npm run check
+```
+
+`npm run check` runs strict TypeScript checking followed by the Bun test suite with text and LCOV coverage.
 
 ## Files
 
-Installed as a local extension at:
-
-`~/.pi/agent/extensions/pi-rich-questions/index.ts`
+The package source lives under `extensions/pi-rich-questions/`. Pi loads `index.ts`, which registers the public tool and command while focused modules handle schema, normalization, state, Markdown rendering, layout/viewport behavior, extraction, and formatting.
