@@ -27,7 +27,7 @@ export async function runRichForm(ctx: ExtensionContext, input: RichAskInput): P
 		return { title: normalized.title, description: normalized.description, questions, answers: [], cancelled: true };
 	}
 
-	return ctx.ui.custom<RichFormResult>((tui, theme, _keybindings, done) => {
+	return ctx.ui.custom<RichFormResult>((tui, theme, keybindings, done) => {
 		const state = createFormState(questions);
 		const cursorByQuestion = questions.map(() => 0);
 		let current = 0;
@@ -176,11 +176,11 @@ export async function runRichForm(ctx: ExtensionContext, input: RichAskInput): P
 				requestRender(true);
 				return;
 			}
-			if (matchesKey(data, Key.pageUp)) {
+			if (keybindings.matches(data, "tui.select.pageUp")) {
 				scrollBy(-Math.max(1, lastContentRows - 2));
 				return;
 			}
-			if (matchesKey(data, Key.pageDown)) {
+			if (keybindings.matches(data, "tui.select.pageDown")) {
 				scrollBy(Math.max(1, lastContentRows - 2));
 				return;
 			}
@@ -295,5 +295,12 @@ export async function runRichForm(ctx: ExtensionContext, input: RichAskInput): P
 				return viewport.lines;
 			},
 		};
+	}, {
+		overlay: true,
+		overlayOptions: {
+			anchor: "center",
+			width: "100%",
+			maxHeight: "100%",
+		},
 	});
 }

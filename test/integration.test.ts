@@ -1,16 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { CURSOR_MARKER } from "@earendil-works/pi-tui";
+import { CURSOR_MARKER, matchesKey } from "@earendil-works/pi-tui";
+import { promptExtractionConfig } from "../extensions/pi-rich-questions/config-ui.js";
 import richQuestions from "../extensions/pi-rich-questions/index.js";
 import { runRichForm } from "../extensions/pi-rich-questions/form.js";
 
 function registrations() {
 	const tools: any[] = [];
 	const commands = new Map<string, any>();
+	const sentMessages: any[] = [];
+	const sentUserMessages: any[] = [];
 	richQuestions({
 		registerTool(tool: any) { tools.push(tool); },
 		registerCommand(name: string, command: any) { commands.set(name, command); },
+		sendMessage(message: any, options: any) { sentMessages.push({ message, options }); },
+		sendUserMessage(content: any, options?: any) { sentUserMessages.push({ content, options }); },
 	} as any);
-	return { tools, commands };
+	return { tools, commands, sentMessages, sentUserMessages };
 }
 
 const theme = {
@@ -21,6 +26,18 @@ const theme = {
 	strikethrough: (text: string) => text,
 	underline: (text: string) => text,
 } as any;
+
+const keybindings = {
+	matches(data: string, binding: string) {
+		if (binding === "tui.select.pageUp") return matchesKey(data, "pageUp");
+		if (binding === "tui.select.pageDown") return matchesKey(data, "pageDown");
+		if (binding === "tui.select.confirm") return data === "\r";
+		if (binding === "tui.select.cancel") return data === "\x1b" || data === "\x03";
+		if (binding === "tui.select.up") return data === "\x1b[A";
+		if (binding === "tui.select.down") return data === "\x1b[B";
+		return false;
+	},
+};
 
 function driveForm(
 	input: any,
@@ -33,7 +50,7 @@ function driveForm(
 			custom(factory: any) {
 				return new Promise((resolve, reject) => {
 					const tui = { terminal: { rows, columns: 40 }, requestRender() {} };
-					Promise.resolve(factory(tui, theme, {}, resolve)).then((component: any) => {
+					Promise.resolve(factory(tui, theme, keybindings, resolve)).then((component: any) => {
 						try {
 							component.render(40);
 							drive(component);
@@ -51,7 +68,8 @@ describe("extension integration", () => {
 	test("registers the stable public tool and command names", () => {
 		const { tools, commands } = registrations();
 		expect(tools.map((tool) => tool.name)).toEqual(["ask_rich_questions"]);
-		expect(commands.has("answer-rich")).toBe(true);
+		expect(commands.has("rich-questions")).toBe(true);
+		expect(commands.get("rich-questions").getArgumentCompletions("").map((item: any) => item.value)).toEqual(["config", "reset"]);
 	});
 
 	test("tool rejects RPC before invoking custom UI", async () => {
@@ -65,16 +83,157 @@ describe("extension integration", () => {
 		expect(result.content[0].text).toContain("requires Pi TUI mode");
 	});
 
-	test("answer-rich rejects RPC before inspecting session or extraction models", async () => {
+	test("rich-questions rejects RPC before inspecting session or extraction models", async () => {
 		const { commands } = registrations();
 		const notifications: string[] = [];
-		await commands.get("answer-rich").handler("", {
+		await commands.get("rich-questions").handler("", {
 			mode: "rpc",
 			ui: { notify(message: string) { notifications.push(message); } },
 			get sessionManager() { throw new Error("must not inspect session"); },
 			get modelRegistry() { throw new Error("must not inspect models"); },
 		});
 		expect(notifications[0]).toContain("requires Pi TUI mode");
+	});
+
+	test("hands an accepted empty-session demo request to the agent naturally", async () => {
+		const { commands, sentMessages, sentUserMessages } = registrations();
+		const confirmations: Array<[string, string]> = [];
+		let customCalled = false;
+		await commands.get("rich-questions").handler("", {
+			mode: "tui",
+			sessionManager: { getBranch() { return []; } },
+			get model() { throw new Error("demo handoff must not inspect the session model"); },
+			get modelRegistry() { throw new Error("demo handoff must not inspect extraction models"); },
+			ui: {
+				confirm(title: string, message: string) {
+					confirmations.push([title, message]);
+					return Promise.resolve(true);
+				},
+				custom() { customCalled = true; },
+				notify() {},
+			},
+		});
+
+		expect(confirmations).toHaveLength(1);
+		expect(confirmations[0][0]).toContain("Pi Rich Questions");
+		expect(customCalled).toBe(false);
+		expect(sentMessages).toEqual([]);
+		expect(sentUserMessages).toEqual([{ content: "demo pi-rich-questions", options: undefined }]);
+	});
+
+	test("declining the empty-session demo gives a quiet usage hint", async () => {
+		const { commands, sentMessages, sentUserMessages } = registrations();
+		const notifications: Array<[string, string]> = [];
+		let customCalled = false;
+		await commands.get("rich-questions").handler("", {
+			mode: "tui",
+			sessionManager: { getBranch() { return []; } },
+			get model() { throw new Error("decline path must not inspect the session model"); },
+			get modelRegistry() { throw new Error("decline path must not inspect extraction models"); },
+			ui: {
+				confirm() { return Promise.resolve(false); },
+				custom() { customCalled = true; },
+				notify(message: string, level: string) { notifications.push([message, level]); },
+			},
+		});
+
+		expect(customCalled).toBe(false);
+		expect(sentMessages).toEqual([]);
+		expect(sentUserMessages).toEqual([]);
+		expect(notifications).toEqual([[expect.stringContaining("run /rich-questions after an assistant response"), "info"]]);
+	});
+
+	test("first-run setup stays concise and supports searchable model selection", async () => {
+		const models = [
+			{ provider: "openai", id: "gpt-fast", name: "Fast GPT", reasoning: true },
+			{ provider: "anthropic", id: "claude-small", name: "Claude Small", reasoning: true },
+		] as any[];
+		let selectCount = 0;
+		let customOptions: any;
+		let setupOptions: string[] = [];
+		let thinkingOptions: string[] = [];
+		const config = await promptExtractionConfig({
+			modelRegistry: {
+				async refresh() {},
+				getAvailable() { return models; },
+			},
+			ui: {
+				select(_title: string, options: string[]) {
+					selectCount++;
+					if (selectCount === 1) {
+						setupOptions = options;
+						return Promise.resolve(options.find((option) => option.startsWith("Choose")));
+					}
+					thinkingOptions = options;
+					return Promise.resolve(options[0]);
+				},
+				custom(factory: any, options: any) {
+					customOptions = options;
+					return new Promise((resolve, reject) => {
+						const tui = { terminal: { rows: 20, columns: 80 }, requestRender() {} };
+						Promise.resolve(factory(tui, theme, keybindings, resolve)).then((component: any) => {
+							try {
+								for (const character of "claude") component.handleInput(character);
+								component.handleInput("\r");
+							} catch (error) { reject(error); }
+						}, reject);
+					});
+				},
+				notify() {},
+			},
+		} as any, true);
+
+		expect(config).toEqual({
+			version: 1,
+			mode: "custom",
+			provider: "anthropic",
+			model: "claude-small",
+			thinkingLevel: "low",
+		});
+		expect(setupOptions[0]).toContain("session model with low extraction thinking");
+		expect(thinkingOptions[0]).toStartWith("low — recommended");
+		expect(customOptions).toEqual({
+			overlay: true,
+			overlayOptions: { anchor: "center", width: "90%", maxHeight: "100%" },
+		});
+	});
+
+	test("moves the searchable model picker with Page Up and Page Down injected bindings", async () => {
+		const models = Array.from({ length: 20 }, (_, index) => ({
+			provider: "provider",
+			id: `model-${String(index).padStart(2, "0")}`,
+			name: `Model ${index}`,
+			reasoning: true,
+		})) as any[];
+		let selectCount = 0;
+		const config = await promptExtractionConfig({
+			modelRegistry: {
+				async refresh() {},
+				getAvailable() { return models; },
+			},
+			ui: {
+				select(_title: string, options: string[]) {
+					selectCount++;
+					return Promise.resolve(selectCount === 1 ? options[1] : options[0]);
+				},
+				custom(factory: any) {
+					return new Promise((resolve, reject) => {
+						const tui = { terminal: { rows: 20, columns: 80 }, requestRender() {} };
+						Promise.resolve(factory(tui, theme, keybindings, resolve)).then((component: any) => {
+							try {
+								component.handleInput("\x1b[6~");
+								component.handleInput("\x1b[6~");
+								component.handleInput("\x1b[5~");
+								component.handleInput("\r");
+							} catch (error) { reject(error); }
+						}, reject);
+					});
+				},
+				notify() {},
+			},
+		} as any, false);
+
+		expect(config).toMatchObject({ provider: "provider", model: "model-07" });
 	});
 
 	test("supports option-note editing and successful submission", async () => {
@@ -84,7 +243,7 @@ describe("extension integration", () => {
 				custom(factory: any) {
 					return new Promise((resolve, reject) => {
 						const tui = { terminal: { rows: 12, columns: 40 }, requestRender() {} };
-						Promise.resolve(factory(tui, theme, {}, resolve)).then((component: any) => {
+						Promise.resolve(factory(tui, theme, keybindings, resolve)).then((component: any) => {
 							try {
 								component.render(40);
 								component.handleInput("n");
@@ -114,6 +273,44 @@ describe("extension integration", () => {
 			);
 			expect(result.cancelled).toBe(true);
 		}
+	});
+
+	test("uses a terminal-width modal overlay and keeps PageUp/PageDown inside the form viewport", async () => {
+		let customOptions: any;
+		let before = "";
+		let afterPageDown = "";
+		let afterPageUp = "";
+		const result = await runRichForm({
+			mode: "tui",
+			ui: {
+				custom(factory: any, options: any) {
+					customOptions = options;
+					return new Promise((resolve, reject) => {
+						const tui = { terminal: { rows: 8, columns: 40 }, requestRender() {} };
+						Promise.resolve(factory(tui, theme, keybindings, resolve)).then((component: any) => {
+							try {
+								before = component.render(40).join("\n");
+								component.handleInput("\x1b[6~");
+								afterPageDown = component.render(40).join("\n");
+								component.handleInput("\x1b[5~");
+								afterPageUp = component.render(40).join("\n");
+								component.handleInput("\x03");
+							} catch (error) { reject(error); }
+						}, reject);
+					});
+				},
+			},
+		} as any, {
+			questions: [{ id: "q", type: "radio", prompt: "Long prompt ".repeat(80), options: [{ label: "A" }] }],
+		});
+
+		expect(result.cancelled).toBe(true);
+		expect(customOptions).toEqual({
+			overlay: true,
+			overlayOptions: { anchor: "center", width: "100%", maxHeight: "100%" },
+		});
+		expect(afterPageDown).not.toBe(before);
+		expect(afterPageUp).toBe(before);
 	});
 
 	test("never renders more component rows than tiny terminals provide", async () => {

@@ -1,11 +1,35 @@
 {
-  "name": "jack-pi-rich-questions",
-  "version": "0.2.0",
-  "private": true,
+  "name": "pi-rich-questions",
+  "version": "0.3.0",
   "type": "module",
-  "description": "Rich interactive question forms for Pi via ask_rich_questions.",
+  "description": "Rich interactive question forms for Pi that preserve context, tradeoffs, and complete answers.",
+  "author": "ArtOfIntel",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ArtOfIntel/pi-rich-questions.git"
+  },
+  "homepage": "https://github.com/ArtOfIntel/pi-rich-questions#readme",
+  "bugs": {
+    "url": "https://github.com/ArtOfIntel/pi-rich-questions/issues"
+  },
   "keywords": [
-    "pi-package"
+    "pi-package",
+    "pi-coding-agent",
+    "pi-extension",
+    "terminal-ui",
+    "tui",
+    "interactive-forms",
+    "questionnaire",
+    "structured-input",
+    "developer-tools"
+  ],
+  "files": [
+    "extensions/",
+    "docs/",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md"
   ],
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",

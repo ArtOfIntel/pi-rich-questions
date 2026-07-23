@@ -1,16 +1,19 @@
-import type { UserMessage } from "@earendil-works/pi-ai";
-import { complete } from "@earendil-works/pi-ai/compat";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { BorderedLoader } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { promptExtractionConfig } from "./config-ui.js";
 import {
 	createBroadFallbackQuestion,
-	EXTRACTION_SYSTEM_PROMPT,
 	lastAssistantText,
-	parseExtraction,
-	resolveExtractionThinking,
-	selectExtractionModel,
+	resolveExtractionAttempts,
+	runExtractionAttempts,
 } from "./extraction.js";
+import {
+	inheritExtractionConfig,
+	loadExtractionConfig,
+	saveExtractionConfig,
+	type ExtractionConfig,
+} from "./extraction-config.js";
 import { formatRichAnswers } from "./format.js";
 import { runRichForm } from "./form.js";
 import { RichAskParams } from "./schema.js";
@@ -24,10 +27,29 @@ function modeError(mode: string): string {
 	return `Error: ask_rich_questions requires Pi TUI mode; current mode is ${mode}. Run Pi interactively to answer this form.`;
 }
 
+function configDescription(config: ExtractionConfig): string {
+	return config.mode === "inherit"
+		? "the session model with low extraction thinking"
+		: `${config.provider}/${config.model}:${config.thinkingLevel}`;
+}
+
+async function chooseAndSaveConfig(ctx: ExtensionContext, firstRun: boolean): Promise<ExtractionConfig | null> {
+	const config = await promptExtractionConfig(ctx, firstRun);
+	if (!config) return null;
+	try {
+		saveExtractionConfig(config);
+	} catch (error) {
+		ctx.ui.notify(`Could not save Pi Rich Questions settings: ${(error as Error).message}`, "error");
+		return null;
+	}
+	ctx.ui.notify(`Question extraction now uses ${configDescription(config)}`, "info");
+	return config;
+}
+
 export default function richQuestions(pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "ask_rich_questions",
-		label: "Ask Rich Questions",
+		label: "Pi Rich Questions",
 		description: TOOL_DESCRIPTION,
 		promptSnippet: "Ask detailed interactive questions while preserving full context, caveats, recommendations, option details, and all presented choices",
 		promptGuidelines: [
@@ -65,60 +87,85 @@ export default function richQuestions(pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerCommand("answer-rich", {
-		description: "Extract questions from the last assistant message without summarizing away detail",
-		handler: async (_args, ctx) => {
+	pi.registerCommand("rich-questions", {
+		description: "Open questions from the last assistant response, or ask the agent for a demo in an empty session",
+		getArgumentCompletions: (prefix) => ["config", "reset"]
+			.filter((value) => value.startsWith(prefix.trim().toLowerCase()))
+			.map((value) => ({ value, label: value })),
+		handler: async (args, ctx) => {
 			if (ctx.mode !== "tui") {
-				ctx.ui.notify(`/answer-rich requires Pi TUI mode; current mode is ${ctx.mode}`, "error");
+				ctx.ui.notify(`/rich-questions requires Pi TUI mode; current mode is ${ctx.mode}`, "error");
 				return;
 			}
-			if (!ctx.model) {
-				ctx.ui.notify("No model selected", "error");
+
+			const action = args.trim().toLowerCase();
+			if (action === "config") {
+				await chooseAndSaveConfig(ctx, false);
 				return;
 			}
+			if (action === "reset") {
+				try {
+					saveExtractionConfig(inheritExtractionConfig());
+					ctx.ui.notify("Question extraction now uses the session model with low extraction thinking", "info");
+				} catch (error) {
+					ctx.ui.notify(`Could not save Pi Rich Questions settings: ${(error as Error).message}`, "error");
+				}
+				return;
+			}
+			if (action) {
+				ctx.ui.notify("Usage: /rich-questions [config|reset]", "error");
+				return;
+			}
+
 			const source = lastAssistantText(ctx);
 			if (!source) {
-				ctx.ui.notify("No assistant message with text found", "error");
+				const showDemo = await ctx.ui.confirm(
+					"Try Pi Rich Questions?",
+					"There is no completed assistant response to open yet. Would you like to see a short demo?",
+				);
+				if (!showDemo) {
+					ctx.ui.notify("Tip: run /rich-questions after an assistant response to answer it in a rich form.", "info");
+					return;
+				}
+
+				pi.sendUserMessage("demo pi-rich-questions");
 				return;
 			}
 
-			const extractionSelection = await selectExtractionModel(ctx);
-			if (!extractionSelection) ctx.ui.notify("No authenticated gpt-5.4-mini extraction model available; using broad fallback question", "warning");
-			const extractionModel = extractionSelection?.model;
-			const extractionAuth = extractionSelection?.auth;
-			const extractionThinking = extractionModel ? resolveExtractionThinking(extractionModel) : undefined;
+			let config = loadExtractionConfig();
+			if (!config) {
+				config = await chooseAndSaveConfig(ctx, true) ?? undefined;
+				if (!config) {
+					ctx.ui.notify("Cancelled", "info");
+					return;
+				}
+			}
 
-			const extracted = extractionModel && extractionAuth
+			const resolution = await resolveExtractionAttempts(ctx, config, pi.getThinkingLevel());
+			if (resolution.warning) ctx.ui.notify(resolution.warning, "warning");
+			const primary = resolution.attempts[0];
+
+			const extracted = primary
 				? await ctx.ui.custom<RichAskInput | null>((tui, theme, _keybindings, done) => {
-					const thinkingLabel = extractionThinking ? `:${extractionThinking}` : "";
-					const loader = new BorderedLoader(tui, theme, `Extracting detailed questions using ${extractionModel.provider}/${extractionModel.id}${thinkingLabel}...`);
+					const thinkingLabel = primary.thinking ? `:${primary.thinking}` : ":off";
+					const loader = new BorderedLoader(tui, theme, `Extracting detailed questions using ${primary.model.provider}/${primary.model.id}${thinkingLabel}...`);
 					loader.onAbort = () => done(null);
-					const run = async () => {
-						if (!extractionAuth.apiKey) throw new Error("Missing API key for extraction model");
-						const userMessage: UserMessage = {
-							role: "user",
-							content: [{ type: "text", text: source }],
-							timestamp: Date.now(),
-						};
-						const response = await complete(
-							extractionModel,
-							{ systemPrompt: EXTRACTION_SYSTEM_PROMPT, messages: [userMessage] },
-							{ apiKey: extractionAuth.apiKey, headers: extractionAuth.headers, env: extractionAuth.env, signal: loader.signal, reasoning: extractionThinking },
-						);
-						if (response.stopReason === "aborted") return null;
-						const responseText = response.content
-							.filter((content): content is { type: "text"; text: string } => content.type === "text")
-							.map((content) => content.text)
-							.join("\n");
-						return parseExtraction(responseText) ?? createBroadFallbackQuestion(source, "model returned unusable JSON");
-					};
-					run().then(done).catch((error) => {
+					runExtractionAttempts(ctx, resolution, source, {
+						signal: loader.signal,
+						onRetry: (attempt) => ctx.ui.notify(
+							`Configured extraction failed; retrying with session model ${attempt.model.provider}/${attempt.model.id}`,
+							"warning",
+						),
+						onFailure: () => ctx.ui.notify("Extraction failed; using broad fallback question", "warning"),
+					}).then((result) => {
+						done(result);
+					}).catch((error) => {
 						ctx.ui.notify(`Extraction failed: ${(error as Error).message}; using broad fallback question`, "warning");
 						done(createBroadFallbackQuestion(source, (error as Error).message));
 					});
 					return loader;
 				})
-				: createBroadFallbackQuestion(source, "no authenticated gpt-5.4-mini model");
+				: createBroadFallbackQuestion(source, "no authenticated configured or session model");
 
 			if (extracted === null) {
 				ctx.ui.notify("Cancelled", "info");

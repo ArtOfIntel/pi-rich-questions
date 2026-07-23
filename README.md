@@ -1,6 +1,25 @@
-# pi-rich-questions
+# Pi Rich Questions
 
-`pi-rich-questions` is a Pi extension for detailed, structured user questions that should not be reduced to short prompts. It provides a rich interactive form, preserves context and option tradeoffs, and returns a self-contained decision record to the model.
+> **The best way Pi ask questions extension, according to the author.**
+
+Pi Rich Questions adds rich, structured question forms to Pi so context, recommendations, caveats, and option tradeoffs survive the conversation.
+
+```bash
+pi install npm:pi-rich-questions
+```
+
+Then start Pi interactively and ask:
+
+```text
+demo pi-rich-questions
+```
+
+## Two ways to use it
+
+- **`ask_rich_questions`** is a tool the model can call when one or more questions deserve a form instead of a compressed chat prompt.
+- **`/rich-questions`** turns questions in the latest completed assistant message into the same form. In an empty session, it can hand the demo request above to the active agent.
+
+Both preserve full question text and support radio choices, checkbox choices, freeform text, Markdown context, stable option values, defaults, custom answers, per-option response notes, multiline input, and review before submission. Results echo every presented option—not just the selected value—so the next model turn receives a self-contained decision record.
 
 ## Features
 
@@ -18,179 +37,58 @@
 - ANSI/Unicode-safe width handling
 - Height-aware scrolling for long forms and small terminals
 - Explicit cancellation behavior
-- Complete model-facing results containing every presented option and the final selection
+- Complete results containing every presented option and the final selection
 
-## Pi interfaces
+## When it helps
 
-### `ask_rich_questions`
+Use Pi Rich Questions for decisions with meaningful explanation or several related inputs: deployment choices, review checklists, requirements gathering, migrations, or any prompt where a one-line clarification would discard useful detail. Plain chat is still better for a tiny, low-stakes question.
 
-The model can call `ask_rich_questions` to open a structured form. Use it when a decision includes meaningful context, recommendations, constraints, caveats, or option-level tradeoffs.
+Rich forms require **Pi's interactive TUI**. RPC, JSON, and print modes cannot open the custom component and receive an actionable error. A model provider is only needed for `/rich-questions` extraction; direct `ask_rich_questions` forms do not require a separate extraction call.
 
-The public input shape is:
+## Quick configuration
 
-```ts
-{
-  title?: string;
-  description?: string;
-  questions: Array<{
-    id: string;
-    type: "radio" | "checkbox" | "text";
-    label?: string;
-    prompt: string;
-    body?: string;
-    context?: string;
-    recommendation?: string;
-    caveats?: string;
-    options?: Array<{
-      value?: string;
-      label: string;
-      description?: string;
-      details?: string;
-      note?: string;
-      recommended?: boolean;
-    }>;
-    allowOther?: boolean;
-    required?: boolean;
-    placeholder?: string;
-    default?: string | string[];
-  }>;
-}
-```
+The first time `/rich-questions` extracts an assistant message, choose either:
 
-Short `label` fields are for navigation only. Full wording belongs in `prompt`, `body`, `context`, `recommendation`, `caveats`, and the option detail fields.
+1. the current session model with low extraction thinking (recommended; Pi clamps the level to model support), or
+2. a dedicated authenticated model and one of its supported thinking levels.
 
-### `/answer-rich`
+Change the choice with `/rich-questions config`; restore session-model/low-thinking behavior with `/rich-questions reset`. If a dedicated model is unavailable or fails, extraction retries once with the current session model and session thinking. If extraction still fails, the complete assistant message is preserved in one broad multiline fallback question.
 
-`/answer-rich` examines the latest completed assistant message, extracts its questions, and opens the same rich form.
+See [Commands and configuration](docs/commands-and-configuration.md) for storage, authentication, fallback, privacy, cost, and latency details.
 
-Extraction uses `gpt-5.4-mini` only, in this provider order:
+## Essential keys
 
-1. `openai-codex/gpt-5.4-mini`
-2. `openai/gpt-5.4-mini`
-3. `github-copilot/gpt-5.4-mini`
-4. `openrouter/openai/gpt-5.4-mini`
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` | Move between options |
+| `Enter` | Select, continue, save an edit, or submit |
+| `Space` | Toggle a checkbox option |
+| `N` | Add or edit a response note for an option |
+| `Shift+Enter` | Insert a newline in an editor |
+| `Tab` / `Shift+Tab` | Next / previous question |
+| `PgUp` / `PgDn` | Scroll the form |
+| `Ctrl+H` | Toggle the in-form guide |
+| `Esc` | Leave an editor; press again outside an editor to cancel |
+| `Ctrl+C` | Cancel immediately |
 
-If no authenticated extraction model is available—or extraction returns unusable data—the command presents one multiline fallback question containing the complete original assistant message. It does not silently switch to another model family.
+The [interaction and accessibility guide](docs/interaction-and-accessibility.md) has the complete reference and terminal notes.
 
-## Result contract
+## Documentation
 
-Completed forms return both structured details and model-facing text.
+- [Documentation index](docs/README.md)
+- [Getting started](docs/getting-started.md)
+- [Authoring questions](docs/authoring-questions.md)
+- [Commands and configuration](docs/commands-and-configuration.md)
+- [Result contract](docs/result-contract.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Security and privacy](docs/security-and-privacy.md)
+- [Architecture](docs/architecture.md)
+- [Development](docs/development.md)
+- [Releasing](docs/releasing.md)
+- [Changelog](CHANGELOG.md)
 
-For every choice question, the model-facing result includes:
+## Support and contributing
 
-- every presented option in its original order
-- display label and stable value
-- selected state
-- recommended state
-- description and details
-- presenter note
-- user response note
-- the final selected answer or custom value
+Search or open a [GitHub issue](https://github.com/ArtOfIntel/pi-rich-questions/issues) for reproducible bugs and feature proposals. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before sending a pull request and [SECURITY.md](SECURITY.md) before reporting a vulnerability.
 
-Text answers and the review screen’s additional freeform text are also included. This makes the result self-contained even if the original tool-call arguments are unavailable later.
-
-## Interaction keys
-
-- `Ctrl+H` — toggle the guide
-- `↑` / `↓` — move between options
-- `Enter` — select, continue, save an edited value, or submit
-- `Space` — toggle checkbox options
-- `N` — add or edit a response note on the current predefined option
-- `Shift+Enter` — insert a newline in an active editor
-- `Tab` — move to the next question
-- `Shift+Tab` — move to the previous question
-- `←` / `→` — navigate questions when an editor is not active; otherwise retain editor cursor behavior
-- `PgUp` / `PgDn` — scroll long form content
-- `Home` / `End`, `Ctrl+U` / `Ctrl+D` — retain normal Pi Editor behavior while editing
-- `Esc` — leave the active editor first; press again outside an editor to cancel
-- `Ctrl+C` — cancel immediately
-
-## Runtime requirements
-
-Rich forms require Pi’s interactive TUI mode. RPC, JSON, and print modes receive an actionable error instead of attempting to open an unsupported custom component.
-
-The extension uses Pi-provided peer dependencies:
-
-- `@earendil-works/pi-ai`
-- `@earendil-works/pi-coding-agent`
-- `@earendil-works/pi-tui`
-- `typebox`
-
-## Installation
-
-Install the local package through Pi:
-
-```bash
-pi install /absolute/path/to/jack-pi-rich-questions
-```
-
-For a temporary development run:
-
-```bash
-pi -e ./extensions/pi-rich-questions/index.ts
-```
-
-The current machine also maintains an auto-discovered deployed copy at:
-
-```text
-~/.pi/agent/extensions/pi-rich-questions/
-```
-
-After updating an auto-discovered extension, run `/reload` in the active Pi session.
-
-Avoid enabling competing question extensions such as `pi-answer` or `pi-mono-ask-user-question` at the same time unless their overlapping tool behavior is intentional.
-
-## Development
-
-Install development dependencies and run all checks:
-
-```bash
-npm install
-npm run check
-```
-
-Available scripts:
-
-```bash
-npm run typecheck
-npm test
-npm run test:coverage
-npm run check
-```
-
-`npm run check` performs strict TypeScript checking followed by the Bun test suite with text and LCOV coverage.
-
-## Project structure
-
-```text
-jack-pi-rich-questions/
-├── README.md
-├── docs/
-│   └── TODOs.md
-├── extensions/
-│   └── pi-rich-questions/
-│       ├── index.ts          # Tool and command registration
-│       ├── schema.ts         # TypeBox tool schema
-│       ├── types.ts          # Public and internal data types
-│       ├── normalize.ts      # IDs, defaults, and option normalization
-│       ├── form-state.ts     # Selection and answer state
-│       ├── form.ts           # Pi Editor and TUI interaction wiring
-│       ├── form-view.ts      # Question and review rendering
-│       ├── markdown.ts       # Markdown theme and rendering adapter
-│       ├── layout.ts         # Width-safe wrapping and viewport logic
-│       ├── format.ts         # Self-contained model-facing result
-│       ├── extraction.ts     # `/answer-rich` extraction and fallback
-│       └── README.md         # Installed-extension quick reference
-├── test/
-├── package.json
-└── tsconfig.json
-```
-
-## Version history
-
-- `v0.1.0` — original single-file local extension
-- `v0.2.0` — modular implementation with tests, Markdown, per-option notes, complete option reporting, terminal-safe layout, scrolling, and hardened interaction behavior
-
-## Documentation roadmap
-
-High-level documentation work is tracked in [`docs/TODOs.md`](docs/TODOs.md).
+This project is MIT licensed. No exact minimum Pi version is claimed yet; the current checks use the Pi `0.80.10` development dependency line. See [Getting started](docs/getting-started.md#requirements-and-compatibility) for compatibility guidance.

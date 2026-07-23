@@ -1,15 +1,46 @@
+import {
+	clampThinkingLevel,
+	type Api,
+	type AssistantMessage,
+	type Context,
+	type Model,
+	type ModelThinkingLevel,
+	type SimpleStreamOptions,
+	type ThinkingLevel,
+	type UserMessage,
+} from "@earendil-works/pi-ai";
+import { completeSimple } from "@earendil-works/pi-ai/compat";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Check } from "typebox/value";
+import type { ExtractionConfig } from "./extraction-config.js";
 import { RichAskParams } from "./schema.js";
 import type { RichAskInput } from "./types.js";
 
-export const EXTRACTION_MODEL_PREFERENCES = [
-	{ provider: "openai-codex", id: "gpt-5.4-mini" },
-	{ provider: "openai", id: "gpt-5.4-mini" },
-	{ provider: "github-copilot", id: "gpt-5.4-mini" },
-	{ provider: "openrouter", id: "openai/gpt-5.4-mini" },
-];
 export const EXTRACTION_THINKING_LEVEL = "low" as const;
+
+export interface ExtractionAttempt {
+	model: Model<Api>;
+	auth: {
+		ok: true;
+		apiKey?: string;
+		headers?: Record<string, string>;
+		env?: Record<string, string>;
+	};
+	thinking?: ThinkingLevel;
+	source: "configured" | "session";
+}
+
+export interface ExtractionAttempts {
+	attempts: ExtractionAttempt[];
+	warning?: string;
+	fallback?: () => Promise<ExtractionAttempt | undefined>;
+}
+
+export interface ExtractionRunOptions {
+	signal?: AbortSignal;
+	onRetry?: (attempt: ExtractionAttempt) => void;
+	onFailure?: () => void;
+}
 
 export const EXTRACTION_SYSTEM_PROMPT = `You extract answerable questions from an assistant message for an interactive TUI.
 
@@ -87,23 +118,142 @@ export function createBroadFallbackQuestion(source: string, reason: string): Ric
 	};
 }
 
-export async function selectExtractionModel(ctx: ExtensionContext) {
-	for (const preference of EXTRACTION_MODEL_PREFERENCES) {
-		const model = ctx.modelRegistry.find(preference.provider, preference.id);
-		if (!model) continue;
-		const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
-		if (auth.ok) return { model, auth };
-	}
-	return null;
+function reasoningForModel(model: Model<Api>, level: ModelThinkingLevel): ThinkingLevel | undefined {
+	const clamped = clampThinkingLevel(model, level);
+	return clamped === "off" ? undefined : clamped;
 }
 
-export function resolveExtractionThinking(model: { reasoning?: boolean; thinkingLevelMap?: Record<string, string | null | undefined> }) {
-	if (!model.reasoning) return undefined;
-	const map = model.thinkingLevelMap;
-	if (!map) return EXTRACTION_THINKING_LEVEL;
-	if (map.low !== undefined && map.low !== null) return "low" as const;
-	if (map.minimal === "low") return "minimal" as const;
-	return undefined;
+async function authenticatedAttempt(
+	ctx: ExtensionContext,
+	model: Model<Api>,
+	level: ModelThinkingLevel,
+	source: ExtractionAttempt["source"],
+): Promise<ExtractionAttempt | undefined> {
+	const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+	if (!auth.ok) return undefined;
+	return { model, auth, thinking: reasoningForModel(model, level), source };
+}
+
+export async function completeExtractionAttempt(
+	ctx: ExtensionContext,
+	attempt: ExtractionAttempt,
+	context: Context,
+	options: SimpleStreamOptions,
+): Promise<AssistantMessage> {
+	const registered = ctx.modelRegistry.getRegisteredProviderConfig(attempt.model.provider);
+	if (registered?.streamSimple) return registered.streamSimple(attempt.model, context, options).result();
+	return completeSimple(attempt.model, context, options);
+}
+
+export async function resolveExtractionAttempts(
+	ctx: ExtensionContext,
+	config: ExtractionConfig,
+	sessionThinking: ModelThinkingLevel,
+): Promise<ExtractionAttempts> {
+	const attempts: ExtractionAttempt[] = [];
+	let warning: string | undefined;
+	let configuredUnavailable: string | undefined;
+
+	if (config.mode === "custom") {
+		const configured = ctx.modelRegistry.find(config.provider, config.model);
+		const attempt = configured
+			? await authenticatedAttempt(ctx, configured, config.thinkingLevel, "configured")
+			: undefined;
+		if (attempt) attempts.push(attempt);
+		else configuredUnavailable = `Configured extraction model ${config.provider}/${config.model} is unavailable`;
+	}
+
+	const sessionModel = ctx.model;
+	const sessionLevel = config.mode === "inherit" ? EXTRACTION_THINKING_LEVEL : sessionThinking;
+	const duplicatesConfigured = sessionModel && attempts.some((attempt) =>
+		attempt.model.provider === sessionModel.provider
+		&& attempt.model.id === sessionModel.id
+		&& attempt.thinking === reasoningForModel(sessionModel, sessionLevel),
+	);
+
+	if (config.mode === "custom" && !configuredUnavailable) {
+		const fallback = sessionModel && !duplicatesConfigured
+			? () => authenticatedAttempt(ctx, sessionModel, sessionLevel, "session")
+			: undefined;
+		return { attempts, warning, fallback };
+	}
+
+	if (sessionModel && !duplicatesConfigured) {
+		const sessionAttempt = await authenticatedAttempt(ctx, sessionModel, sessionLevel, "session");
+		if (sessionAttempt) attempts.push(sessionAttempt);
+		else if (config.mode === "inherit") warning = `Session model ${sessionModel.provider}/${sessionModel.id} is not authenticated`;
+	} else if (!sessionModel && config.mode === "inherit") {
+		warning = "No session model is selected; using the broad fallback question";
+	}
+
+	if (configuredUnavailable) {
+		warning = attempts.some((attempt) => attempt.source === "session")
+			? `${configuredUnavailable}; falling back to session settings`
+			: `${configuredUnavailable}, and no authenticated session model is available; using the broad fallback question`;
+	}
+
+	return { attempts, warning };
+}
+
+export async function runExtractionAttempts(
+	ctx: ExtensionContext,
+	resolution: ExtractionAttempts,
+	source: string,
+	options: ExtractionRunOptions = {},
+): Promise<RichAskInput | null> {
+	const attempts = resolution.attempts.slice();
+	let fallback = resolution.fallback;
+	const failures: string[] = [];
+	const userMessage: UserMessage = {
+		role: "user",
+		content: [{ type: "text", text: source }],
+		timestamp: Date.now(),
+	};
+
+	for (let index = 0; index < attempts.length; index++) {
+		const attempt = attempts[index];
+		try {
+			const response = await completeExtractionAttempt(
+				ctx,
+				attempt,
+				{ systemPrompt: EXTRACTION_SYSTEM_PROMPT, messages: [userMessage] },
+				{
+					apiKey: attempt.auth.apiKey,
+					headers: attempt.auth.headers,
+					env: attempt.auth.env,
+					signal: options.signal,
+					reasoning: attempt.thinking,
+				},
+			);
+			if (response.stopReason === "aborted") return null;
+			const responseText = response.content
+				.filter((content): content is { type: "text"; text: string } => content.type === "text")
+				.map((content) => content.text)
+				.join("\n");
+			const parsed = parseExtraction(responseText);
+			if (parsed) return parsed;
+			failures.push(`${attempt.model.provider}/${attempt.model.id} returned unusable JSON`);
+		} catch (error) {
+			if (options.signal?.aborted) return null;
+			failures.push(`${attempt.model.provider}/${attempt.model.id}: ${(error as Error).message}`);
+		}
+
+		if (!attempts[index + 1] && fallback) {
+			const resolveFallback = fallback;
+			fallback = undefined;
+			const fallbackAttempt = await resolveFallback();
+			if (fallbackAttempt) attempts.push(fallbackAttempt);
+		}
+		const next = attempts[index + 1];
+		if (next) options.onRetry?.(next);
+	}
+
+	options.onFailure?.();
+	return createBroadFallbackQuestion(source, failures.join("; ") || "no extraction model succeeded");
+}
+
+export function resolveExtractionThinking(model: Model<Api>, preferred: ModelThinkingLevel = EXTRACTION_THINKING_LEVEL) {
+	return reasoningForModel(model, preferred);
 }
 
 export function lastAssistantText(ctx: ExtensionContext): string | undefined {
@@ -113,10 +263,7 @@ export function lastAssistantText(ctx: ExtensionContext): string | undefined {
 		if (entry.type !== "message") continue;
 		const message = entry.message as { role?: string; stopReason?: string; content?: Array<{ type?: string; text?: string }> };
 		if (message.role !== "assistant") continue;
-		if (message.stopReason && message.stopReason !== "stop") {
-			ctx.ui.notify(`Last assistant message incomplete (${message.stopReason})`, "error");
-			return undefined;
-		}
+		if (message.stopReason && message.stopReason !== "stop") continue;
 		const parts = Array.isArray(message.content)
 			? message.content.filter((part) => part?.type === "text" && typeof part.text === "string").map((part) => part.text as string)
 			: [];

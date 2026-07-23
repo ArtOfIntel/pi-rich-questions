@@ -1,53 +1,45 @@
-# pi-rich-questions
+# Pi Rich Questions quick reference
 
-Interactive detailed Q&A for Pi without summarizing away context.
+Pi Rich Questions adds detailed interactive Q&A to Pi without summarizing away context.
 
-## What it adds
+## Interfaces
 
-- `/answer-rich` — extracts questions from the last assistant message, preserving detailed wording, explanations, recommendations, caveats, option notes, and tradeoffs.
-- `ask_rich_questions` — a tool the model can call for structured user input with full context.
+- **`ask_rich_questions`** — a model-callable tool for structured radio, checkbox, and text questions with full prompts, Markdown context, recommendations, caveats, option tradeoffs, defaults, custom answers, and notes.
+- **`/rich-questions`** — extracts questions from the latest completed assistant message and opens the same form. In an empty session it can send `demo pi-rich-questions` as a normal user request.
 
-Both entry points require Pi's interactive TUI mode. RPC, JSON, and print modes receive an actionable error instead of attempting to open an unsupported custom component.
+Both require Pi's interactive TUI. RPC, JSON, and print modes cannot display the custom form.
 
-`/answer-rich` extracts question structure with `gpt-5.4-mini` only. It prefers `openai-codex/gpt-5.4-mini`, then falls back through other available `gpt-5.4-mini` providers. It requests low reasoning when the selected model supports it.
-
-If extraction fails or no authenticated extraction model is available, `/answer-rich` creates one broad multiline fallback question containing the full original assistant message.
+On first extraction, choose the current session model with clamped low thinking (recommended) or a dedicated authenticated model and supported thinking level. Use `/rich-questions config` to change the preference and `/rich-questions reset` to restore session-model/low-thinking behavior. Dedicated extraction failures retry with the session model and session thinking; final failure creates one broad multiline question containing the complete original assistant message.
 
 ## Design rules
 
-- Short labels are only for navigation.
-- Full questions, Markdown context, recommendations, caveats, and option details remain visible.
-- Width is ANSI/Unicode-safe, and long content is vertically scrollable.
-- Questions, custom answers, option notes, and additional text can be multiline.
-- Users can attach a separate response note to any predefined radio or checkbox option.
-- The review screen always includes an optional multiline “Additional freeform text” box.
-- Model-facing results are self-contained: every presented option is echoed in order with its label, stable value, recommendation and selection state, descriptions/details/presenter note, user note, followed by the selected answer.
-- Existing `pi-answer` and `pi-mono-ask-user-question` packages should remain disabled to avoid competing Q&A tools.
+- Keep `label` short; put full wording in `prompt`, `body`, `context`, `recommendation`, `caveats`, and option detail fields.
+- Give options stable `value` fields when labels may change.
+- Presenter `note` fields and user-authored option response notes are separate.
+- Results echo every option in order with values, selection/recommendation state, details, notes, and the final answer.
+- Long content is ANSI/Unicode-width-aware and scrolls inside a terminal-width modal.
 
 ## Keys
 
 - `Ctrl+H` — toggle guide
-- `↑/↓` — move across options
-- `Enter` — select, continue, save a note, or submit
-- `Space` — toggle checkbox options
+- `↑` / `↓` — move between options
+- `Enter` — select, continue, save, or submit
+- `Space` — toggle a checkbox option
 - `N` — add/edit a response note on the current predefined option
-- `Shift+Enter` — newline in text, custom answers, option notes, and additional text
-- `Tab` — next question; `→` also advances when an editor is not active
-- `Shift+Tab` — previous question; `←` also goes back when an editor is not active
-- `PgUp` / `PgDn` — scroll long form content
-- `←` / `→`, `↑` / `↓`, `Home` / `End`, `Ctrl+U` / `Ctrl+D` — retain normal Pi Editor behavior while editing
-- `Esc` — exit the active editor first; press again to cancel
-- `Ctrl+C` — cancel immediately from any state
+- `Shift+Enter` — newline in the active Pi Editor
+- `Tab` / `Shift+Tab` — next / previous question
+- `←` / `→` — navigate questions outside editors; move the cursor inside editors
+- `PgUp` / `PgDn` — scroll the form
+- `Esc` — leave the editor first; press again outside an editor to cancel
+- `Ctrl+C` — cancel immediately
 
-## Development
+## More documentation
+
+See the package [README](../../README.md) and [documentation index](../../docs/README.md), especially [authoring questions](../../docs/authoring-questions.md), [commands and configuration](../../docs/commands-and-configuration.md), [interaction and accessibility](../../docs/interaction-and-accessibility.md), and [troubleshooting](../../docs/troubleshooting.md).
+
+For development:
 
 ```bash
 npm install
 npm run check
 ```
-
-`npm run check` runs strict TypeScript checking followed by the Bun test suite with text and LCOV coverage.
-
-## Files
-
-The package source lives under `extensions/pi-rich-questions/`. Pi loads `index.ts`, which registers the public tool and command while focused modules handle schema, normalization, state, Markdown rendering, layout/viewport behavior, extraction, and formatting.
