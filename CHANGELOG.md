@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-07-24
+
+### Added
+
+- Add the real interactive demo GIF as Pi package-gallery preview media so the extension has a visual preview on pi.dev.
+
 ## [0.3.1] - 2026-07-24
 
 ### Changed
