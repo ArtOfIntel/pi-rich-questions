@@ -52,7 +52,7 @@ pi install .
 For a temporary development run without installing the package:
 
 ```bash
-pi -e ./extensions/pi-rich-questions/index.ts
+pi -e ./extensions/index.ts
 ```
 
 ## First use

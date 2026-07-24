@@ -14,7 +14,7 @@ npm run check
 Run the extension from the checkout for an interactive smoke test:
 
 ```bash
-pi -e ./extensions/pi-rich-questions/index.ts
+pi -e ./extensions/index.ts
 ```
 
 Do not simultaneously load an installed copy; duplicate question extensions can confuse tool selection and command registration.

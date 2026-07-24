@@ -2,13 +2,14 @@
 
 [Documentation index](README.md) · [Result contract](result-contract.md) · [Development](development.md)
 
-Pi Rich Questions is one TypeScript Pi extension split into focused modules under `extensions/pi-rich-questions/`.
+Pi Rich Questions is one TypeScript Pi extension split into focused modules under `extensions/pi-rich-questions/`. The package manifest points Pi at `extensions/index.ts`, a one-line wrapper that re-exports the implementation. Keeping the package entrypoint directly under `extensions/` removes the redundant `:pi-rich-questions` suffix from Pi's provenance label; npm installs display simply as `pi-rich-questions`, while Git installs retain their Git source label.
 
 ## Modules
 
 | Module | Responsibility |
 | --- | --- |
-| `index.ts` | Registers `ask_rich_questions` and `/rich-questions`, enforces mode guards, coordinates configuration/extraction/form execution, and returns/sends results. |
+| `extensions/index.ts` | Package entrypoint that re-exports the implementation with a concise Pi extension-list label. |
+| `pi-rich-questions/index.ts` | Registers `ask_rich_questions` and `/rich-questions`, enforces mode guards, coordinates configuration/extraction/form execution, and returns/sends results. |
 | `schema.ts` | Defines the public TypeBox input schema. |
 | `types.ts` | Defines public inputs, normalized questions, answers, and form results. |
 | `normalize.ts` | Cleans/deduplicates IDs, filters options, supplies labels, and applies `allowOther`/`required` defaults. |
@@ -25,7 +26,7 @@ Pi Rich Questions is one TypeScript Pi extension split into focused modules unde
 ## Direct tool data flow
 
 1. Pi validates tool arguments with `RichAskParams`.
-2. `index.ts` rejects non-TUI modes or empty question arrays.
+2. `pi-rich-questions/index.ts` rejects non-TUI modes or empty question arrays.
 3. `runRichForm` normalizes input and initializes form state/defaults.
 4. The user navigates the modal; `form.ts` mutates focused state helpers and asks Pi TUI to render.
 5. Submission builds one `RichAnswer` per question plus optional review text.

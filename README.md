@@ -1,49 +1,58 @@
 # Pi Rich Questions
 
-> **The best way Pi ask questions extension, according to the author.**
+> **The best extension to make Pi ask you questions, according to me 😂.**
 
 Pi Rich Questions adds rich, structured question forms to Pi so context, recommendations, caveats, and option tradeoffs survive the conversation.
+
+## Install
 
 ```bash
 pi install npm:pi-rich-questions
 ```
 
-Then start Pi interactively and ask:
+If Pi is already running, run `/reload`; otherwise, start Pi interactively. Then try:
 
 ```text
-demo pi-rich-questions
+/rich-questions
 ```
 
-## Two ways to use it
+> **That's it!** You don't need to learn anything else; `pi-rich-questions` works automatically out of the box, so you can stop reading here and get back to work. (Or keep scrolling if you're just curious!)
 
-- **`ask_rich_questions`** is a tool the model can call when one or more questions deserve a form instead of a compressed chat prompt.
-- **`/rich-questions`** turns questions in the latest completed assistant message into the same form. In an empty session, it can hand the demo request above to the active agent.
+## Usage
 
-Both preserve full question text and support radio choices, checkbox choices, freeform text, Markdown context, stable option values, defaults, custom answers, per-option response notes, multiline input, and review before submission. Results echo every presented option—not just the selected value—so the next model turn receives a self-contained decision record.
+### Primary workflow: Automatic tool calls
+
+In normal use, you don't need to do anything. The model can automatically call **`ask_rich_questions`** when one or more questions deserve a rich, structured form instead of plain text.
+
+### Manual trigger: `/rich-questions`
+
+If the model asked questions in plain text, running **`/rich-questions`** extracts them from the latest completed assistant message and opens the interactive form on demand. In an empty session, it offers to send `demo pi-rich-questions` to the active agent.
+
+Both open the same interactive form and send a complete decision record back to the model—preserving full question text, presented choices, and user notes.
+
+Rich forms require **Pi's interactive TUI**. RPC, JSON, and print modes cannot open the custom component and receive an actionable error instead. A model provider is only needed for `/rich-questions` extraction; direct `ask_rich_questions` forms do not require a separate extraction call.
 
 ## Features
 
-- Radio, checkbox, and freeform text questions
-- Multiple related questions in one form
-- Markdown prompts, context, recommendations, caveats, and option details
-- Stable machine-readable option values separate from display labels
-- Recommended-option markers
-- Optional and required questions
-- Default radio, checkbox, and text answers
-- Custom “Other” answers
-- User-authored notes on predefined options
-- Multiline answers and additional freeform notes
-- Review screen before submission
-- ANSI/Unicode-safe width handling
-- Height-aware scrolling for long forms and small terminals
-- Explicit cancellation behavior
-- Complete results containing every presented option and the final selection
+- 🔘 **Question types:** Radio, checkbox, and freeform text questions
+- 📋 **Multi-question:** Multiple related questions in one form
+- 🎨 **Markdown context:** Rich formatting for prompts, recommendations, caveats, and option details
+- ⭐ **Recommendations:** Visual markers for suggested choices
+- ✅ **Field validation:** Optional and required question settings
+- ⚙️ **Smart defaults:** Pre-filled radio, checkbox, and text initial values
+- ✍️ **Custom answers:** Built-in "Other" option for custom user choices
+- 💬 **Option notes:** Per-option user comments on predefined choices
+- 📄 **Multiline input:** Text area editing and additional freeform notes
+- 🔍 **Review screen:** Summary step to inspect answers before submission
+- 📜 **Smart scrolling:** Height-aware viewport for long forms and small terminals
+- 🚫 **Clean cancellation:** Explicit cancellation handling without partial submission
+- 💾 **Complete record:** Echoes every presented option, selection, and note back to the model
+- 🖥️ **Terminal formatting:** ANSI and Unicode-safe display width handling
+- 🔑 **Stable keys:** Machine-readable option values separate from display labels
 
 ## When it helps
 
 Use Pi Rich Questions for decisions with meaningful explanation or several related inputs: deployment choices, review checklists, requirements gathering, migrations, or any prompt where a one-line clarification would discard useful detail. Plain chat is still better for a tiny, low-stakes question.
-
-Rich forms require **Pi's interactive TUI**. RPC, JSON, and print modes cannot open the custom component and receive an actionable error. A model provider is only needed for `/rich-questions` extraction; direct `ask_rich_questions` forms do not require a separate extraction call.
 
 ## Quick configuration
 
@@ -58,12 +67,14 @@ See [Commands and configuration](docs/commands-and-configuration.md) for storage
 
 ## Essential keys
 
+You don't need to remember any of these keys; it is very intuitive, and there is an in-form guide you can access at any time by pressing `Ctrl+H`.
+
 | Key | Action |
 | --- | --- |
 | `↑` / `↓` | Move between options |
 | `Enter` | Select, continue, save an edit, or submit |
 | `Space` | Toggle a checkbox option |
-| `N` | Add or edit a response note for an option |
+| `N` | Add or edit a response note for a predefined option |
 | `Shift+Enter` | Insert a newline in an editor |
 | `Tab` / `Shift+Tab` | Next / previous question |
 | `PgUp` / `PgDn` | Scroll the form |

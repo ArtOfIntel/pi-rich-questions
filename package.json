@@ -53,7 +53,7 @@
   },
   "pi": {
     "extensions": [
-      "./extensions/pi-rich-questions/index.ts"
+      "./extensions/index.ts"
     ]
   }
 }

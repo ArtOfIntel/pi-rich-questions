@@ -4,7 +4,8 @@
 
 ## Where things are
 
-- `extensions/pi-rich-questions/` — extension source; `index.ts` registers the public interfaces, `config-ui.ts` and `extraction-config.ts` manage extraction preferences, and focused modules handle extraction, normalization, state, rendering, layout, and result formatting.
+- `extensions/index.ts` — package entrypoint that keeps Pi's extension list label concise by re-exporting the implementation.
+- `extensions/pi-rich-questions/` — extension implementation; `index.ts` registers the public interfaces, `config-ui.ts` and `extraction-config.ts` manage extraction preferences, and focused modules handle extraction, normalization, state, rendering, layout, and result formatting.
 - `test/` — Bun unit and integration tests.
 - `docs/README.md` — task-oriented documentation index; the linked pages cover use, maintenance, and release workflows.
 - `docs/TODOs.md` — project documentation task tracker.

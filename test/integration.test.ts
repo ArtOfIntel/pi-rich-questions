@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { CURSOR_MARKER, matchesKey } from "@earendil-works/pi-tui";
 import { promptExtractionConfig } from "../extensions/pi-rich-questions/config-ui.js";
-import richQuestions from "../extensions/pi-rich-questions/index.js";
+import richQuestions from "../extensions/index.js";
 import { runRichForm } from "../extensions/pi-rich-questions/form.js";
 
 function registrations() {

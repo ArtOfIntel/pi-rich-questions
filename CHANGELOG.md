@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Expose the package through `extensions/index.ts` to remove the redundant `:pi-rich-questions` suffix from Pi's package provenance label; npm installs now display simply as `pi-rich-questions`.
+- Correct README wording while retaining the requested playful opening and clarify the empty-session demo and TUI requirements.
+
 ## [0.3.0] - 2026-07-23
 
 ### Added
