@@ -1,6 +1,6 @@
 {
   "name": "pi-rich-questions",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "description": "Rich interactive question forms for Pi that preserve context, tradeoffs, and complete answers.",
   "author": "ArtOfIntel",
@@ -27,6 +27,7 @@
   "files": [
     "extensions/",
     "docs/",
+    "assets/",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "SECURITY.md"

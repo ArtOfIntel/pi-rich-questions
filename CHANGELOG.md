@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-07-24
+
+### Changed
+
+- Redesign the README as a polished product showcase with responsive light and dark banners, a real interactive demo, restrained project badges, a workflow overview, grouped features, and clearer progressive disclosure.
+- Include README media assets in the published npm package.
+
 ### Fixed
 
 - Expose the package through `extensions/index.ts` to remove the redundant `:pi-rich-questions` suffix from Pi's package provenance label; npm installs now display simply as `pi-rich-questions`.
