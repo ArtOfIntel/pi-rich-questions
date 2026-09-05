@@ -25,7 +25,7 @@ describe("layout", () => {
 		const followed = applyViewport({ lines, width: 20, height: 6, scrollTop: 0, activeStart: 20, activeEnd: 20, followActive: true });
 		expect(followed.scrollTop).toBe(16);
 		expect(followed.lines).toHaveLength(6);
-		expect(followed.lines.at(-1)).toContain("PgUp/PgDn");
+		expect(followed.lines.at(-1)).toContain("pageUp/pageDown");
 		const manual = applyViewport({ lines, width: 20, height: 6, scrollTop: 3, activeStart: 20, activeEnd: 20, followActive: false });
 		expect(manual.scrollTop).toBe(3);
 	});

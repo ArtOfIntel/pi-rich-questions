@@ -94,6 +94,6 @@ A direct tool call outside TUI mode, a call with no questions, or a user-cancell
 
 ## Compatibility expectations
 
-The project follows Semantic Versioning. Patch releases should fix behavior without intentionally breaking this contract; additive fields are normally backward compatible. A release that removes/renames fields, changes index/value semantics, or materially changes model-facing interpretation should be treated as breaking and documented in [CHANGELOG.md](../CHANGELOG.md).
+The project follows Semantic Versioning. Version `0.4.0` is validated against Pi `0.84.4` and `0.85.x`; wildcard peers follow Pi's host-bundled package convention and do not mean every future runtime has already been tested. Preferred constrained sampling, sequential scheduling, and optional fullscreen pointer handling do not alter this result shape. Patch releases should fix behavior without intentionally breaking this contract; additive fields are normally backward compatible. A release that removes/renames fields, changes index/value semantics, or materially changes model-facing interpretation should be treated as breaking and documented in [CHANGELOG.md](../CHANGELOG.md).
 
 Consumers should ignore unknown fields, key by stable question IDs and option values, avoid parsing the human-readable text when structured `details` is available, and pin a reviewed package version when exact output is operationally critical.

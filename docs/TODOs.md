@@ -6,3 +6,4 @@
   - Provide a searchable picker for Pi's authenticated models and initially highlight/recommend low thinking for speed and lower cost.
   - If a custom model fails, fall back to the session model and session thinking setting.
 - [x] Use display name **Pi Rich Questions**, project/repository and npm package `pi-rich-questions`, extension directory `extensions/pi-rich-questions`, slash command `/rich-questions`, and tool API `ask_rich_questions`.
+- [x] Upgrade version `0.4.0` to Pi's `0.84.4` model runtime and `0.85.x` fullscreen interaction APIs, including constrained sampling, structured extraction, sequential tool execution, refresh cancellation, configured keybindings, mouse support, compatibility tests, and release documentation.

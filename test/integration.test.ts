@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { CURSOR_MARKER, matchesKey } from "@earendil-works/pi-tui";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import { CURSOR_MARKER, Editor, matchesKey } from "@earendil-works/pi-tui";
 import { promptExtractionConfig } from "../extensions/pi-rich-questions/config-ui.js";
 import richQuestions from "../extensions/index.js";
 import { runRichForm } from "../extensions/pi-rich-questions/form.js";
+
+initTheme(undefined, false);
 
 function registrations() {
 	const tools: any[] = [];
@@ -68,6 +71,8 @@ describe("extension integration", () => {
 	test("registers the stable public tool and command names", () => {
 		const { tools, commands } = registrations();
 		expect(tools.map((tool) => tool.name)).toEqual(["ask_rich_questions"]);
+		expect(tools[0].executionMode).toBe("sequential");
+		expect(tools[0].constrainedSampling).toEqual({ type: "json_schema", strict: "prefer" });
 		expect(commands.has("rich-questions")).toBe(true);
 		expect(commands.get("rich-questions").getArgumentCompletions("").map((item: any) => item.value)).toEqual(["config", "reset"]);
 	});
@@ -154,7 +159,7 @@ describe("extension integration", () => {
 		let thinkingOptions: string[] = [];
 		const config = await promptExtractionConfig({
 			modelRegistry: {
-				async refresh() {},
+				async refresh() { return { aborted: false, errors: new Map() }; },
 				getAvailable() { return models; },
 			},
 			ui: {
@@ -208,7 +213,7 @@ describe("extension integration", () => {
 		let selectCount = 0;
 		const config = await promptExtractionConfig({
 			modelRegistry: {
-				async refresh() {},
+				async refresh() { return { aborted: false, errors: new Map() }; },
 				getAvailable() { return models; },
 			},
 			ui: {
@@ -234,6 +239,89 @@ describe("extension integration", () => {
 		} as any, false);
 
 		expect(config).toMatchObject({ provider: "provider", model: "model-07" });
+	});
+
+	test("reports partial model refresh errors and continues with cached models", async () => {
+		const notifications: Array<[string, string]> = [];
+		let selectCount = 0;
+		const config = await promptExtractionConfig({
+			modelRegistry: {
+				async refresh(options: any) {
+					expect(options.signal).toBeInstanceOf(AbortSignal);
+					return { aborted: false, errors: new Map([["dynamic-provider", new Error("offline")]]) };
+				},
+				getAvailable() { return [{ provider: "cached", id: "model", reasoning: true }]; },
+			},
+			ui: {
+				select(_title: string, options: string[]) {
+					selectCount++;
+					return Promise.resolve(selectCount === 1 ? options[1] : options[0]);
+				},
+				custom(factory: any) {
+					return new Promise((resolve) => {
+						const tui = { terminal: { rows: 20, columns: 80 }, requestRender() {} };
+						const component = factory(tui, theme, keybindings, resolve);
+						component.render(80);
+						component.handleInput("\r");
+					});
+				},
+				notify(message: string, level: string) { notifications.push([message, level]); },
+			},
+		} as any, false);
+
+		expect(config).toMatchObject({ provider: "cached", model: "model" });
+		expect(notifications).toContainEqual([expect.stringContaining("dynamic-provider"), "warning"]);
+	});
+
+	test("reports an aborted model refresh without waiting indefinitely", async () => {
+		const notifications: Array<[string, string]> = [];
+		const config = await promptExtractionConfig({
+			modelRegistry: {
+				async refresh() { return { aborted: true, errors: new Map() }; },
+				getAvailable() { return []; },
+			},
+			ui: {
+				select(_title: string, options: string[]) { return Promise.resolve(options[1]); },
+				notify(message: string, level: string) { notifications.push([message, level]); },
+			},
+		} as any, false);
+
+		expect(config).toBeNull();
+		expect(notifications).toContainEqual([expect.stringContaining("timed out"), "warning"]);
+		expect(notifications).toContainEqual([expect.stringContaining("No authenticated models"), "error"]);
+	});
+
+	test("selects a model with a fullscreen mouse click", async () => {
+		const models = [
+			{ provider: "provider", id: "first", reasoning: true },
+			{ provider: "provider", id: "second", reasoning: true },
+		] as any[];
+		let selectCount = 0;
+		const config = await promptExtractionConfig({
+			modelRegistry: {
+				async refresh() { return { aborted: false, errors: new Map() }; },
+				getAvailable() { return models; },
+			},
+			ui: {
+				select(_title: string, options: string[]) {
+					selectCount++;
+					return Promise.resolve(selectCount === 1 ? options[1] : options[0]);
+				},
+				custom(factory: any) {
+					return new Promise((resolve) => {
+						const tui = { mode: "fullscreen", terminal: { rows: 20, columns: 80 }, requestRender() {} };
+						const component = factory(tui, theme, keybindings, resolve);
+						const lines = component.render(80);
+						const y = lines.findIndex((line: string) => line.includes("provider/second"));
+						expect(y).toBeGreaterThanOrEqual(0);
+						component.handleMouse(mouseEvent({ type: "click", button: "left", y, width: 80, height: lines.length }));
+					});
+				},
+				notify() {},
+			},
+		} as any, false);
+
+		expect(config).toMatchObject({ provider: "provider", model: "second" });
 	});
 
 	test("supports option-note editing and successful submission", async () => {
@@ -262,6 +350,88 @@ describe("extension integration", () => {
 		expect(result.cancelled).toBe(false);
 		expect(result.answers[0].value).toBe("a");
 		expect(result.answers[0].optionNotes?.[0].note).toBe("reason");
+	});
+
+	test("uses injected navigation and confirmation bindings in the main form", async () => {
+		const customBindings = {
+			matches(data: string, binding: string) {
+				if (binding === "tui.select.down") return data === "j";
+				if (binding === "tui.select.up") return data === "k";
+				if (binding === "tui.select.confirm") return data === "s";
+				if (binding === "tui.select.cancel") return data === "q";
+				return false;
+			},
+		};
+		const result = await runRichForm({
+			mode: "tui",
+			ui: {
+				custom(factory: any) {
+					return new Promise((resolve) => {
+						const tui = { terminal: { rows: 16, columns: 40 }, requestRender() {} };
+						const component = factory(tui, theme, customBindings, resolve);
+						component.render(40);
+						component.handleInput("j");
+						component.handleInput("s");
+						component.handleInput("\r");
+					});
+				},
+			},
+		} as any, {
+			questions: [{ id: "q", type: "radio", prompt: "Q", options: [{ label: "A", value: "a" }, { label: "B", value: "b" }] }],
+		});
+		expect(result.answers[0].value).toBe("b");
+	});
+
+	test("supports fullscreen wheel scrolling and clickable options", async () => {
+		let before = "";
+		let afterWheel = "";
+		const result = await runRichForm({
+			mode: "tui",
+			ui: {
+				custom(factory: any) {
+					return new Promise((resolve) => {
+						const tui = { mode: "fullscreen", terminal: { rows: 10, columns: 40 }, requestRender() {} };
+						const component = factory(tui, theme, keybindings, resolve);
+						let lines = component.render(40);
+						before = lines.join("\n");
+						component.handleMouse(mouseEvent({ type: "wheel", button: "none", wheelDelta: -4, width: 40, height: lines.length }));
+						afterWheel = component.render(40).join("\n");
+						component.handleMouse(mouseEvent({ type: "wheel", button: "none", wheelDelta: 100, width: 40, height: lines.length }));
+						lines = component.render(40);
+						const y = lines.findIndex((line: string) => line.includes("1. A"));
+						expect(y).toBeGreaterThanOrEqual(0);
+						component.handleMouse(mouseEvent({ type: "click", button: "left", y, width: 40, height: lines.length }));
+						component.handleInput("\r");
+						component.handleInput("\r");
+					});
+				},
+			},
+		} as any, {
+			questions: [{ id: "q", type: "checkbox", prompt: "Long prompt ".repeat(30), options: [{ label: "A", value: "a" }] }],
+		});
+
+		expect(afterWheel).not.toBe(before);
+		expect(result.answers[0].value).toEqual(["a"]);
+	});
+
+	test("forwards fullscreen editor clicks on mouse-capable Pi hosts", async () => {
+		const hostSupportsEditorMouse = typeof (Editor.prototype as any).handleMouse === "function";
+		const result = await driveForm(
+			{ questions: [{ id: "q", type: "text", prompt: "Q", default: "abc" }] },
+			16,
+			(component) => {
+				component.focused = true;
+				const lines = component.render(40);
+				const y = lines.findIndex((line: string) => line.includes(CURSOR_MARKER));
+				expect(y).toBeGreaterThanOrEqual(0);
+				const handled = component.handleMouse(mouseEvent({ type: "click", button: "left", x: 2, y, width: 40, height: lines.length }));
+				expect(handled).toMatchObject({ handled: true, focus: true });
+				component.handleInput("X");
+				component.handleInput("\r");
+				component.handleInput("\r");
+			},
+		);
+		expect(result.answers[0].value).toBe(hostSupportsEditorMouse ? "Xabc" : "abcX");
 	});
 
 	test("Ctrl-C always cancels and Esc exits editing before cancelling", async () => {
@@ -414,9 +584,26 @@ describe("extension integration", () => {
 				component.handleInput("\r");
 				review = component.render(40);
 				expect(review.join("\n")).toContain(CURSOR_MARKER);
-				expect(review.join("\n")).toContain("Press Enter to submit");
+				expect(review.join("\n")).toMatch(/Press enter to submit/i);
 				component.handleInput("\x03");
 			},
 		);
 	});
 });
+
+function mouseEvent(overrides: Record<string, unknown> = {}) {
+	return {
+		type: "click",
+		button: "left",
+		x: 1,
+		y: 0,
+		screenX: 1,
+		screenY: 0,
+		width: 40,
+		height: 10,
+		shift: false,
+		alt: false,
+		ctrl: false,
+		...overrides,
+	};
+}

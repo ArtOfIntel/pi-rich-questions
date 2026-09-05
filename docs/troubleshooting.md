@@ -20,7 +20,9 @@ If a configured dedicated model has disappeared or lost authentication, extracti
 
 ## Extraction returned malformed data
 
-The extractor accepts plain JSON or JSON in a fenced block, then validates it against the public schema. Invalid JSON, wrong question types, missing prompts, or malformed options cause the current attempt to fail. A dedicated attempt retries with the session model; final failure activates the broad fallback.
+The extractor prefers validated arguments from its internal constrained `submit_questions` tool. It also accepts plain JSON or JSON in a fenced block for providers that return text. Invalid tool arguments/JSON, wrong question types, missing prompts, or malformed options cause the current attempt to fail. A dedicated attempt retries with the session model; final failure activates the broad fallback.
+
+If the model picker reports a refresh timeout or provider name, the dynamic catalog could not fully refresh within five seconds. The picker still shows Pi's current cached authenticated models; retry later or choose one of those models.
 
 If this repeats:
 
@@ -33,7 +35,7 @@ The fallback is expected recovery behavior, not silent data loss: it includes th
 
 ## Keys behave differently in my terminal
 
-Pi Editor and Pi's injected selection bindings interpret keys. Modified Enter sequences and Page Up/Page Down can vary across terminals, multiplexers, and keybinding configuration.
+Pi Editor and Pi's injected selection bindings interpret keys. The form uses configured semantic bindings for option movement, confirmation, cancellation, paging, submission, and newline guidance. Modified Enter sequences and Page Up/Page Down can still vary across terminals, multiplexers, and keybinding configuration.
 
 - Press `Ctrl+H` to view the in-form guide.
 - Try the newline sequence documented for your Pi/terminal setup if `Shift+Enter` is not distinct.
@@ -46,7 +48,7 @@ See [Interaction and accessibility](interaction-and-accessibility.md#multiline-i
 
 First enlarge the terminal and run `/reload`. The extension uses ANSI/Unicode-aware Pi TUI helpers and a height-limited modal, but behavior also depends on terminal width reporting and Pi Editor.
 
-For reproducible problems, note terminal columns/rows and whether the content contains ANSI styling, CJK, emoji, combining characters, very long tokens, or IME input. State whether the cursor marker disappears, the form exceeds terminal height, or Page Up/Page Down scrolls the transcript instead of the modal. A minimal redacted form is more useful than a screenshot alone.
+For reproducible problems, note terminal columns/rows, regular versus fullscreen mode, mouse availability, and whether the content contains ANSI styling, CJK, emoji, combining characters, very long tokens, or IME input. State whether the cursor marker disappears, the form exceeds terminal height, or configured paging/mouse wheel scrolls the transcript instead of the modal. Fullscreen pointer routing requires a Pi host with normalized mouse events (the `0.85.x` line); keyboard behavior remains available on Pi `0.84.4`. A minimal redacted form is more useful than a screenshot alone.
 
 ## Required answers will not submit
 

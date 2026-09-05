@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) · [Troubleshooting](troubleshooting.md) · [Result contract](result-contract.md)
 
-Pi Rich Questions uses Pi's terminal UI and Editor component. Press `Ctrl+H` inside a form to toggle its contextual guide.
+Pi Rich Questions uses Pi's terminal UI and Editor component. Press `Ctrl+H` inside a form to toggle its contextual guide. The table below shows Pi's default keys; option movement, confirmation, cancellation, page scrolling, submission, newline behavior, and displayed hints follow Pi's configured semantic keybindings.
 
 ## Complete keyboard reference
 
@@ -25,6 +25,19 @@ Pi Rich Questions uses Pi's terminal UI and Editor component. Press `Ctrl+H` ins
 
 On the review screen, the multiline “Additional freeform text” editor is optional. Required unanswered questions prevent final submission; navigate back and answer them.
 
+## Fullscreen mouse reference
+
+On Pi hosts that expose normalized mouse events (the `0.85.x` line), fullscreen mode supports:
+
+- wheel scrolling inside the form viewport;
+- clicking a radio choice to select it and advance;
+- clicking checkbox choices to toggle them;
+- clicking “Other” to open its custom editor;
+- clicking model-picker rows to choose an extraction model;
+- clicking the searchable model input or a multiline editor to focus/place its cursor when the Pi component supports it.
+
+Regular mode and Pi `0.84.4` remain keyboard-first. Pointer presses do not replace terminal text selection unless Pi recognizes the gesture as a component click.
+
 ## Multiline input and terminal protocols
 
 Text answers, custom “Other” values, option response notes, and review notes use Pi Editor. The extension delegates raw line-feed, `Shift+Enter`, and backslash-plus-Enter behavior to that component rather than decoding terminal protocols itself.
@@ -33,7 +46,7 @@ Terminals differ in how they encode modified Enter. If `Shift+Enter` submits ins
 
 ## Long content and small terminals
 
-The form is a terminal-width modal overlay. All rendered lines are truncated/wrapped to visible terminal width using Pi's ANSI- and Unicode-aware utilities. A viewport follows the active field; `PgUp` and `PgDn` switch to manual scrolling within the form rather than scrolling the transcript. An overflow line shows hidden rows above and below.
+The form is a terminal-width modal overlay. All rendered lines are truncated/wrapped to visible terminal width using Pi's ANSI- and Unicode-aware utilities. A viewport follows the active field; configured page keys or the fullscreen mouse wheel switch to manual scrolling within the form rather than scrolling the transcript. An overflow line shows hidden rows above and below.
 
 Automated fixtures cover ANSI text, CJK, emoji, combining characters, long tokens, one-row viewports, small modal heights, and visibility of Pi Editor's cursor marker. Extremely small terminals remain constrained by how much useful content a terminal can display; enlarge the terminal when practical.
 
@@ -41,7 +54,7 @@ Automated fixtures cover ANSI text, CJK, emoji, combining characters, long token
 
 - **Unicode and ANSI:** width calculations use Pi TUI's visible-width, wrapping, and truncation utilities; formatting escape codes should not count as visible columns.
 - **IME input:** input is delegated to Pi Editor. Composition behavior depends on the terminal and Pi; it is not independently implemented by this extension.
-- **Hardware cursor:** the active editor exposes Pi Editor's focus and cursor marker through the custom component. Cursor placement ultimately depends on Pi TUI and terminal behavior.
+- **Hardware cursor:** the active editor exposes Pi Editor's focus and cursor marker through the custom component. On supported fullscreen hosts, editor clicks are translated through the form viewport and forwarded to Pi Editor. Cursor placement ultimately depends on Pi TUI and terminal behavior.
 - **Themes:** Markdown uses the active Pi theme. Component invalidation also invalidates the editor; reload after extension changes if rendering appears stale.
 
 ## Cancellation and recovery

@@ -5,12 +5,10 @@ import {
 	type Context,
 	type Model,
 	type ModelThinkingLevel,
-	type SimpleStreamOptions,
 	type ThinkingLevel,
 	type UserMessage,
 } from "@earendil-works/pi-ai";
-import { completeSimple } from "@earendil-works/pi-ai/compat";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { keyText, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Check } from "typebox/value";
 import type { ExtractionConfig } from "./extraction-config.js";
 import { RichAskParams } from "./schema.js";
@@ -20,12 +18,6 @@ export const EXTRACTION_THINKING_LEVEL = "low" as const;
 
 export interface ExtractionAttempt {
 	model: Model<Api>;
-	auth: {
-		ok: true;
-		apiKey?: string;
-		headers?: Record<string, string>;
-		env?: Record<string, string>;
-	};
 	thinking?: ThinkingLevel;
 	source: "configured" | "session";
 }
@@ -75,6 +67,7 @@ Return ONLY a JSON object:
 }
 
 Critical rules:
+- Prefer calling the submit_questions tool with the extracted form. If tool calling is unavailable, return the same object as JSON text.
 - Preserve details. This extension exists because summaries are harmful.
 - The visible prompt/body/context/option descriptions must be detailed enough that the user never needs the original message.
 - Prefer copying verbatim spans from the assistant message over paraphrasing.
@@ -86,18 +79,44 @@ Critical rules:
 - If no questions are found, return {"questions":[]}.
 `;
 
+export const EXTRACTION_TOOL = {
+	name: "submit_questions",
+	description: "Submit every detailed, answerable question extracted from the assistant message.",
+	parameters: RichAskParams,
+	constrainedSampling: {
+		type: "json_schema" as const,
+		strict: "prefer" as const,
+	},
+};
+
+function normalizeExtraction(value: unknown): RichAskInput | null {
+	if (!Check(RichAskParams, value)) return null;
+	const input = value as RichAskInput;
+	return { title: input.title, description: input.description, questions: input.questions };
+}
+
 export function parseExtraction(text: string): RichAskInput | null {
 	try {
 		let json = text.trim();
 		const fenced = json.match(/```(?:json)?\s*([\s\S]*?)```/);
 		if (fenced) json = fenced[1].trim();
-		const parsed = JSON.parse(json) as unknown;
-		if (!Check(RichAskParams, parsed)) return null;
-		const input = parsed as RichAskInput;
-		return { title: input.title, description: input.description, questions: input.questions };
+		return normalizeExtraction(JSON.parse(json) as unknown);
 	} catch {
 		return null;
 	}
+}
+
+export function parseExtractionResponse(response: AssistantMessage): RichAskInput | null {
+	for (const content of response.content) {
+		if (content.type !== "toolCall" || content.name !== EXTRACTION_TOOL.name) continue;
+		const parsed = normalizeExtraction(content.arguments);
+		if (parsed) return parsed;
+	}
+	const responseText = response.content
+		.filter((content): content is { type: "text"; text: string } => content.type === "text")
+		.map((content) => content.text)
+		.join("\n");
+	return parseExtraction(responseText);
 }
 
 export function createBroadFallbackQuestion(source: string, reason: string): RichAskInput {
@@ -111,7 +130,7 @@ export function createBroadFallbackQuestion(source: string, reason: string): Ric
 				label: "Answer",
 				prompt: "Please answer the assistant's question(s) or request using the preserved original message below.",
 				body: source,
-				placeholder: "Type your full answer here. Multiline answers are supported with Shift+Enter.",
+				placeholder: `Type your full answer here. Multiline answers are supported with ${keyText("tui.input.newLine")}.`,
 				required: false,
 			},
 		],
@@ -123,26 +142,23 @@ function reasoningForModel(model: Model<Api>, level: ModelThinkingLevel): Thinki
 	return clamped === "off" ? undefined : clamped;
 }
 
-async function authenticatedAttempt(
+function availableAttempt(
 	ctx: ExtensionContext,
 	model: Model<Api>,
 	level: ModelThinkingLevel,
 	source: ExtractionAttempt["source"],
-): Promise<ExtractionAttempt | undefined> {
-	const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
-	if (!auth.ok) return undefined;
-	return { model, auth, thinking: reasoningForModel(model, level), source };
+): ExtractionAttempt | undefined {
+	if (!ctx.modelRegistry.hasConfiguredAuth(model)) return undefined;
+	return { model, thinking: reasoningForModel(model, level), source };
 }
 
 export async function completeExtractionAttempt(
 	ctx: ExtensionContext,
 	attempt: ExtractionAttempt,
 	context: Context,
-	options: SimpleStreamOptions,
+	options: { signal?: AbortSignal; reasoning?: ThinkingLevel; toolChoice?: "auto" | "none" },
 ): Promise<AssistantMessage> {
-	const registered = ctx.modelRegistry.getRegisteredProviderConfig(attempt.model.provider);
-	if (registered?.streamSimple) return registered.streamSimple(attempt.model, context, options).result();
-	return completeSimple(attempt.model, context, options);
+	return ctx.modelRegistry.complete(attempt.model, context, options);
 }
 
 export async function resolveExtractionAttempts(
@@ -157,7 +173,7 @@ export async function resolveExtractionAttempts(
 	if (config.mode === "custom") {
 		const configured = ctx.modelRegistry.find(config.provider, config.model);
 		const attempt = configured
-			? await authenticatedAttempt(ctx, configured, config.thinkingLevel, "configured")
+			? availableAttempt(ctx, configured, config.thinkingLevel, "configured")
 			: undefined;
 		if (attempt) attempts.push(attempt);
 		else configuredUnavailable = `Configured extraction model ${config.provider}/${config.model} is unavailable`;
@@ -173,13 +189,13 @@ export async function resolveExtractionAttempts(
 
 	if (config.mode === "custom" && !configuredUnavailable) {
 		const fallback = sessionModel && !duplicatesConfigured
-			? () => authenticatedAttempt(ctx, sessionModel, sessionLevel, "session")
+			? async () => availableAttempt(ctx, sessionModel, sessionLevel, "session")
 			: undefined;
 		return { attempts, warning, fallback };
 	}
 
 	if (sessionModel && !duplicatesConfigured) {
-		const sessionAttempt = await authenticatedAttempt(ctx, sessionModel, sessionLevel, "session");
+		const sessionAttempt = availableAttempt(ctx, sessionModel, sessionLevel, "session");
 		if (sessionAttempt) attempts.push(sessionAttempt);
 		else if (config.mode === "inherit") warning = `Session model ${sessionModel.provider}/${sessionModel.id} is not authenticated`;
 	} else if (!sessionModel && config.mode === "inherit") {
@@ -216,23 +232,17 @@ export async function runExtractionAttempts(
 			const response = await completeExtractionAttempt(
 				ctx,
 				attempt,
-				{ systemPrompt: EXTRACTION_SYSTEM_PROMPT, messages: [userMessage] },
+				{ systemPrompt: EXTRACTION_SYSTEM_PROMPT, messages: [userMessage], tools: [EXTRACTION_TOOL] },
 				{
-					apiKey: attempt.auth.apiKey,
-					headers: attempt.auth.headers,
-					env: attempt.auth.env,
 					signal: options.signal,
 					reasoning: attempt.thinking,
+					toolChoice: "auto",
 				},
 			);
 			if (response.stopReason === "aborted") return null;
-			const responseText = response.content
-				.filter((content): content is { type: "text"; text: string } => content.type === "text")
-				.map((content) => content.text)
-				.join("\n");
-			const parsed = parseExtraction(responseText);
+			const parsed = parseExtractionResponse(response);
 			if (parsed) return parsed;
-			failures.push(`${attempt.model.provider}/${attempt.model.id} returned unusable JSON`);
+			failures.push(`${attempt.model.provider}/${attempt.model.id} returned unusable structured output`);
 		} catch (error) {
 			if (options.signal?.aborted) return null;
 			failures.push(`${attempt.model.provider}/${attempt.model.id}: ${(error as Error).message}`);

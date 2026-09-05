@@ -6,7 +6,7 @@
 
 Pi packages are executable code, not sandboxed documents. This extension runs with the permissions of the user running Pi and imports Pi-provided APIs. Review the source and a pinned release before installation. Project-local packages also participate in Pi's project trust flow, but trusting a project is not an operating-system sandbox.
 
-Pi Rich Questions reads the current session branch when `/rich-questions` needs the latest completed assistant text. It writes one global preference file for extraction configuration. It does not implement shell execution, network clients, or credential storage itself, but selected model providers perform network requests through Pi.
+Pi Rich Questions reads the current session branch when `/rich-questions` needs the latest completed assistant text. It writes one global preference file for extraction configuration. It does not implement shell execution, network clients, provider dispatch, or credential storage itself; selected model providers perform network requests through Pi's model runtime.
 
 ## What leaves the machine
 
@@ -22,7 +22,7 @@ After submission, the formatted answers are sent as a displayed custom message t
 
 ## Configuration and credentials
 
-The versioned `pi-rich-questions.json` preference stores only mode or provider/model/thinking identifiers. It is created with mode `0600` where supported and replaced atomically. API keys, headers, OAuth state, and provider environment values remain managed and resolved by Pi. Never add credentials to the package repository, form schema, diagnostics, or issue reports.
+The versioned `pi-rich-questions.json` preference stores only mode or provider/model/thinking identifiers. It is created with mode `0600` where supported and replaced atomically. API keys, credential-resolved base URLs, headers (including deletion markers), OAuth state, and provider environment values remain managed and resolved by Pi through `ModelRegistry.complete()`. Never add credentials to the package repository, form schema, diagnostics, or issue reports.
 
 ## Handling sensitive prompts and answers
 

@@ -41,6 +41,8 @@ describe("form view", () => {
 		expect(text).toContain("Alpha");
 		expect(text).toContain("owner approval");
 		expect(text).toContain("my rationale");
+		expect(screen.optionRegions).toHaveLength(2);
+		expect(screen.optionRegions[0].start).toBeLessThanOrEqual(screen.optionRegions[0].end);
 		expect(screen.lines.every((line) => visibleWidth(line) <= 40)).toBe(true);
 	});
 
@@ -57,5 +59,7 @@ describe("form view", () => {
 		expect(text).toContain("Note on unselected option:");
 		expect(text).toContain("Beta [b]: why");
 		expect(text).toContain("not beta");
+		expect(screen.editorRegion).toBeDefined();
+		expect(screen.optionRegions).toEqual([]);
 	});
 });

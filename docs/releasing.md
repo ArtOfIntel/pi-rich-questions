@@ -12,7 +12,7 @@ The project follows Semantic Versioning:
 - minor: compatible features;
 - major: incompatible schema, result-contract, command/tool, or behavior changes.
 
-Keep upcoming work under `[Unreleased]` in `CHANGELOG.md`. At release time, choose the version, move the relevant entries under a dated version heading, update `package.json` and `package-lock.json` together, and compare the result contract against [result-contract.md](result-contract.md). Do not rewrite historical release notes merely to match current wording.
+Keep upcoming work under `[Unreleased]` in `CHANGELOG.md`. At release time, choose the version, move the relevant entries under a dated version heading, update `package.json` and `package-lock.json` together, and compare the result contract against [result-contract.md](result-contract.md). The dated changelog section is the source for the GitHub release notes; edit it for a clear user-facing summary before tagging. Do not rewrite historical release notes merely to match current wording.
 
 ## Pre-release checklist
 
@@ -29,7 +29,8 @@ Keep upcoming work under `[Unreleased]` in `CHANGELOG.md`. At release time, choo
 
 4. Inspect the dry-run file list. It should contain the runtime extension, README/license/package metadata, changelog, contribution/security policies, and useful public docs—never tests, coverage, local settings, credentials, agent state, or machine-specific deployment files.
 5. Run the manual TUI matrix in [development.md](development.md#manual-tui-smoke-test-matrix), including installation from a packed artifact when practical.
-6. Review `git diff`, ensure no files are staged unexpectedly, then commit the release change through the normal review process.
+6. Run the minimum Pi dependency lock, the current `0.85.x` compatibility suite, and an extension-load smoke test through the actual bundled Pi CLI. Keep Pi-provided runtime peers aligned with Pi's wildcard-peer package guidance; express verified compatibility through the test matrix and release notes. Exercise both regular and fullscreen TUI; verify pointer behavior only on hosts that expose normalized mouse events.
+7. Review `git diff`, ensure no files are staged unexpectedly, then commit the release change through the normal review process.
 
 `npm pack --dry-run` should not create a tarball. If a real `npm pack` is used for installation testing, delete the generated archive afterward.
 

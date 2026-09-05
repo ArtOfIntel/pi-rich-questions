@@ -1,4 +1,5 @@
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { keyText } from "@earendil-works/pi-coding-agent";
 
 export interface WrappedTextOptions {
 	prefix?: string;
@@ -93,7 +94,7 @@ export function applyViewport(input: ViewportInput): ViewportResult {
 	const visible = safeLines.slice(scrollTop, scrollTop + contentRows);
 	const above = scrollTop;
 	const below = Math.max(0, safeLines.length - (scrollTop + contentRows));
-	const status = ` PgUp/PgDn • ${above > 0 ? `↑${above}` : ""}${above > 0 && below > 0 ? " • " : ""}${below > 0 ? `↓${below}` : ""}`;
+	const status = ` ${keyText("tui.select.pageUp")}/${keyText("tui.select.pageDown")} • ${above > 0 ? `↑${above}` : ""}${above > 0 && below > 0 ? " • " : ""}${below > 0 ? `↓${below}` : ""}`;
 	visible.push(widthSafe(status, width));
 	return { lines: visible, scrollTop, contentRows, overflow: true };
 }

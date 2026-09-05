@@ -6,7 +6,7 @@
 
 Pi Rich Questions is a Pi extension and must run in Pi's interactive terminal UI. The form does not run in RPC, JSON, or print mode. `/rich-questions` also needs an authenticated Pi model to perform automatic extraction; direct `ask_rich_questions` calls do not make that extra model request.
 
-The package intentionally does not claim an exact minimum Pi version yet. Its current type checks and tests use `@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`, and `@earendil-works/pi-tui` from the `0.80.10` development dependency line. If a current Pi release produces an API or keybinding error, include `pi --version`, the package version, and terminal details in a [bug report](https://github.com/ArtOfIntel/pi-rich-questions/issues).
+Version `0.4.0` is validated against Pi `0.84.4` and `0.85.x`, with TypeBox `1.3.7` in the minimum development lock. Pi-provided modules use wildcard peer declarations according to Pi's package guidance, allowing newer Pi releases to install normally; versions outside the tested matrix are not automatically treated as verified. Fullscreen mouse input needs a host exposing normalized mouse events, while all form actions remain available from the keyboard on the minimum tested version. Include `pi --version`, the package version, TUI mode, and terminal details in a [bug report](https://github.com/ArtOfIntel/pi-rich-questions/issues).
 
 ## Install
 
@@ -35,7 +35,7 @@ pi install git:github.com/ArtOfIntel/pi-rich-questions
 Pin a reviewed tag or commit when reproducibility matters:
 
 ```bash
-pi install git:github.com/ArtOfIntel/pi-rich-questions@v0.3.0
+pi install git:github.com/ArtOfIntel/pi-rich-questions@v0.4.0
 ```
 
 Use `-l` with either command for a project-local install.

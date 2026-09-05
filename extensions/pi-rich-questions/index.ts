@@ -59,7 +59,12 @@ export default function richQuestions(pi: ExtensionAPI) {
 			"For ask_rich_questions options, keep labels short but preserve full explanations in description/details and stable machine-readable values in value.",
 			"ask_rich_questions supports multiline answers and per-option user notes; use text questions when a nuanced answer is likely.",
 		],
-		parameters: RichAskParams as any,
+		parameters: RichAskParams,
+		constrainedSampling: {
+			type: "json_schema",
+			strict: "prefer",
+		},
+		executionMode: "sequential",
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			if (ctx.mode !== "tui") {
 				return { content: [{ type: "text", text: modeError(ctx.mode) }], details: { cancelled: true } };

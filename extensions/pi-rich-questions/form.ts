@@ -4,6 +4,7 @@ import { allRequiredAnswered, buildAnswers, createFormState, optionNote, setOpti
 import { renderQuestionScreen, renderSubmitScreen, type EditingKind } from "./form-view.js";
 import { applyViewport, clampScrollTop } from "./layout.js";
 import { normalize } from "./normalize.js";
+import { forwardMouse, type RichMouseEvent, type RichMouseResult } from "./tui-compat.js";
 import type { NormalizedQuestion, RichAskInput, RichFormResult } from "./types.js";
 
 function makeEditorTheme(theme: Theme): EditorTheme {
@@ -38,6 +39,9 @@ export async function runRichForm(ctx: ExtensionContext, input: RichAskInput): P
 		let followActive = true;
 		let lastLineCount = 0;
 		let lastContentRows = 1;
+		let lastOverflow = false;
+		let lastWidth = 1;
+		let lastScreen: ReturnType<typeof renderQuestionScreen> | ReturnType<typeof renderSubmitScreen> | undefined;
 		const editor = new Editor(tui, makeEditorTheme(theme));
 		if (editingKind === "text") editor.setText(state.text.get(questions[0].id) ?? "");
 
@@ -163,7 +167,7 @@ export async function runRichForm(ctx: ExtensionContext, input: RichAskInput): P
 				finish(true);
 				return;
 			}
-			if (matchesKey(data, Key.escape)) {
+			if (keybindings.matches(data, "tui.select.cancel")) {
 				if (editingKind) {
 					saveEditor();
 					editingKind = null;
@@ -208,7 +212,7 @@ export async function runRichForm(ctx: ExtensionContext, input: RichAskInput): P
 			}
 
 			if (submitMode) {
-				if (editingKind === null && matchesKey(data, Key.enter) && allRequiredAnswered(state, questions)) {
+				if (editingKind === null && keybindings.matches(data, "tui.input.submit") && allRequiredAnswered(state, questions)) {
 					finish(false);
 					return;
 				}
@@ -242,12 +246,12 @@ export async function runRichForm(ctx: ExtensionContext, input: RichAskInput): P
 				startNote();
 				return;
 			}
-			if (matchesKey(data, Key.up)) {
+			if (keybindings.matches(data, "tui.select.up")) {
 				cursorByQuestion[current] = Math.max(0, cursor() - 1);
 				requestRender(true);
 				return;
 			}
-			if (matchesKey(data, Key.down)) {
+			if (keybindings.matches(data, "tui.select.down")) {
 				cursorByQuestion[current] = Math.min(Math.max(0, optionCount(activeQuestion) - 1), cursor() + 1);
 				requestRender(true);
 				return;
@@ -260,7 +264,7 @@ export async function runRichForm(ctx: ExtensionContext, input: RichAskInput): P
 				}
 				return;
 			}
-			if (matchesKey(data, Key.enter)) {
+			if (keybindings.matches(data, "tui.select.confirm")) {
 				if (cursor() === activeQuestion.options.length && activeQuestion.allowOther) {
 					startOther();
 					return;
@@ -270,7 +274,57 @@ export async function runRichForm(ctx: ExtensionContext, input: RichAskInput): P
 			}
 		};
 
-		return {
+		const handleMouse = (event: RichMouseEvent): RichMouseResult | undefined => {
+			if (event.type === "wheel" && event.wheelDelta) {
+				scrollBy(event.wheelDelta);
+				return { handled: true, render: true };
+			}
+			if (!lastScreen || (lastOverflow && event.y >= lastContentRows)) return undefined;
+
+			const sourceY = event.y + scrollTop;
+			const editorRegion = lastScreen.editorRegion;
+			if (editorRegion && sourceY >= editorRegion.start && sourceY <= editorRegion.end) {
+				if (event.type !== "click" || event.button !== "left") return undefined;
+				if (submitMode && editingKind === null) editingKind = "additional";
+				else if (!submitMode && question().type === "text" && editingKind === null) editingKind = "text";
+				const forwarded = forwardMouse(editor, {
+					...event,
+					x: event.x - editorRegion.indent,
+					y: sourceY - editorRegion.start,
+					width: Math.max(1, lastWidth - 4),
+					height: editorRegion.end - editorRegion.start + 1,
+				});
+				saveEditor();
+				requestRender(true);
+				return { ...forwarded, handled: true, focus: true, render: forwarded?.render ?? true };
+			}
+
+			if (submitMode || question().type === "text" || (event.type !== "press" && event.type !== "click")) {
+				return undefined;
+			}
+			const region = lastScreen.optionRegions.find((candidate) => sourceY >= candidate.start && sourceY <= candidate.end);
+			if (!region || event.button !== "left") return undefined;
+			if (editingKind) {
+				saveEditor();
+				editingKind = null;
+			}
+			cursorByQuestion[current] = region.index;
+			if (event.type === "press") return { handled: true, focus: true, render: false };
+
+			const activeQuestion = question();
+			if (region.index === activeQuestion.options.length && activeQuestion.allowOther) {
+				startOther();
+			} else if (activeQuestion.type === "checkbox") {
+				toggleCheckboxOption(state, activeQuestion, region.index);
+				requestRender(true);
+			} else {
+				setRadioOption(state, activeQuestion, region.index);
+				advance();
+			}
+			return { handled: true, focus: true, render: true };
+		};
+
+		const component = {
 			get focused() {
 				return editor.focused;
 			},
@@ -278,23 +332,28 @@ export async function runRichForm(ctx: ExtensionContext, input: RichAskInput): P
 				editor.focused = value;
 			},
 			handleInput,
+			handleMouse,
 			invalidate() {
 				editor.invalidate();
 			},
 			render(width: number) {
 				const safeWidth = Math.max(1, width);
+				lastWidth = safeWidth;
 				const editorLines = editor.render(Math.max(1, safeWidth - 4));
 				const screen = submitMode
 					? renderSubmitScreen({ normalized, state, showHelp, allRequiredAnswered: allRequiredAnswered(state, questions), editorLines, editingKind, width: safeWidth, theme })
 					: renderQuestionScreen({ normalized, state, current, cursor: cursor(), editingKind, showHelp, editorLines, width: safeWidth, theme });
+				lastScreen = screen;
 				lastLineCount = screen.lines.length;
 				const height = Math.max(1, tui.terminal.rows - 2);
 				const viewport = applyViewport({ ...screen, width: safeWidth, height, scrollTop, followActive });
 				scrollTop = viewport.scrollTop;
 				lastContentRows = viewport.contentRows;
+				lastOverflow = viewport.overflow;
 				return viewport.lines;
 			},
 		};
+		return component;
 	}, {
 		overlay: true,
 		overlayOptions: {

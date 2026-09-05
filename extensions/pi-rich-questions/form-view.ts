@@ -1,4 +1,4 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import { keyText, type Theme } from "@earendil-works/pi-coding-agent";
 import { CURSOR_MARKER } from "@earendil-works/pi-tui";
 import { optionValue } from "./normalize.js";
 import { optionNote, type RichFormState } from "./form-state.js";
@@ -12,6 +12,8 @@ export interface RenderedScreen {
 	lines: string[];
 	activeStart: number;
 	activeEnd: number;
+	optionRegions: Array<{ index: number; start: number; end: number }>;
+	editorRegion?: { start: number; end: number; indent: number };
 }
 
 export interface QuestionViewInput {
@@ -56,14 +58,21 @@ function isOptionSelected(state: RichFormState, question: NormalizedQuestion, op
 
 function renderHelp(width: number, theme: Theme): string[] {
 	const lines = ["", theme.fg("accent", theme.bold("Guide"))];
+	const moveKeys = `${keyText("tui.select.up")}/${keyText("tui.select.down")}`;
+	const confirmKey = keyText("tui.select.confirm");
+	const cancelKey = keyText("tui.select.cancel");
+	const pageKeys = `${keyText("tui.select.pageUp")}/${keyText("tui.select.pageDown")}`;
+	const submitKey = keyText("tui.input.submit");
+	const newlineKey = keyText("tui.input.newLine");
 	const guide = [
 		"Ctrl+H toggles this guide.",
-		"Radio: ↑/↓ move, Enter select. Checkbox: ↑/↓ move, Space toggle, Enter continue.",
+		`Radio: ${moveKeys} move, ${confirmKey} select. Checkbox: ${moveKeys} move, Space toggle, ${confirmKey} continue.`,
 		"Press N on a predefined option to add or edit a response note.",
-		"Other/custom and text answers support multiple lines with Shift+Enter.",
+		`Other/custom and text answers support multiple lines with ${newlineKey}.`,
 		"Tab moves forward and Shift+Tab moves back; ←/→ navigate only when an editor is not active.",
-		"PgUp/PgDn scroll long content when an editor is not active; editor navigation keys keep editing the answer.",
-		"Esc exits the active editor first, then cancels. Ctrl+C always cancels.",
+		`${pageKeys} scroll long content when an editor is not active; editor navigation keys keep editing the answer.`,
+		`${cancelKey} exits the active editor first, then cancels. Ctrl+C always cancels. ${submitKey} submits from review.`,
+		"In fullscreen mode, use the mouse wheel to scroll, click options to select them, and click editors to position the cursor.",
 	];
 	for (const item of guide) lines.push(...wrapText(item, width, { prefix: "• ", formatLine: (line) => theme.fg("muted", line) }));
 	return lines.map((line) => widthSafe(line, width));
@@ -74,6 +83,8 @@ export function renderQuestionScreen(input: QuestionViewInput): RenderedScreen {
 	const width = Math.max(1, input.width);
 	const question = normalized.questions[current];
 	const lines: string[] = [];
+	const optionRegions: RenderedScreen["optionRegions"] = [];
+	let editorRegion: RenderedScreen["editorRegion"];
 	let activeStart = 0;
 	let activeEnd = 0;
 	const add = (line = "") => lines.push(widthSafe(line, width));
@@ -97,9 +108,10 @@ export function renderQuestionScreen(input: QuestionViewInput): RenderedScreen {
 		if (question.placeholder && !state.text.get(question.id)) appendIndented(lines, renderMarkdown(question.placeholder, width, theme, (value) => theme.fg("dim", value)), width);
 		const editorStart = lines.length;
 		appendIndented(lines, editorLines, width, "  ");
+		editorRegion = { start: editorStart, end: Math.max(editorStart, lines.length - 1), indent: 2 };
 		activeStart = editorStart + editorCursorLine(editorLines);
 		activeEnd = activeStart;
-		if (editingKind !== "text") add(theme.fg("dim", "Editor paused; type to resume, Esc again to cancel."));
+		if (editingKind !== "text") add(theme.fg("dim", `Editor paused; type to resume, ${keyText("tui.select.cancel")} again to cancel.`));
 	} else {
 		add("");
 		add(theme.fg("accent", theme.bold(question.type === "radio" ? "Options" : "Options (choose any that apply)")));
@@ -121,12 +133,14 @@ export function renderQuestionScreen(input: QuestionViewInput): RenderedScreen {
 				add(theme.fg("accent", "    Your note:"));
 				const editorStart = lines.length;
 				appendIndented(lines, editorLines, width, "    ");
+				editorRegion = { start: editorStart, end: Math.max(editorStart, lines.length - 1), indent: 4 };
 				activeStart = editorStart + editorCursorLine(editorLines);
 				activeEnd = activeStart;
 			} else if (index === cursor) {
 				activeStart = optionStart;
 				activeEnd = Math.max(optionStart, lines.length - 1);
 			}
+			optionRegions.push({ index, start: optionStart, end: Math.max(optionStart, lines.length - 1) });
 		}
 		if (question.allowOther) {
 			const index = question.options.length;
@@ -142,21 +156,27 @@ export function renderQuestionScreen(input: QuestionViewInput): RenderedScreen {
 				add(theme.fg("accent", "    Custom answer:"));
 				const editorStart = lines.length;
 				appendIndented(lines, editorLines, width, "    ");
+				editorRegion = { start: editorStart, end: Math.max(editorStart, lines.length - 1), indent: 4 };
 				activeStart = editorStart + editorCursorLine(editorLines);
 				activeEnd = activeStart;
 			} else if (index === cursor) {
 				activeStart = optionStart;
 				activeEnd = Math.max(optionStart, lines.length - 1);
 			}
+			optionRegions.push({ index, start: optionStart, end: Math.max(optionStart, lines.length - 1) });
 		}
 	}
 
 	if (showHelp) lines.push(...renderHelp(width, theme));
 	add("");
-	const nav = question.type === "checkbox" ? "↑↓ move • Space toggle • Enter next • N note" : question.type === "radio" ? "↑↓ move • Enter select • N note" : "Enter next • Shift+Enter newline";
-	add(theme.fg("dim", `${nav} • Tab navigate • ←→ outside editor • PgUp/PgDn scroll • Ctrl+H guide • Esc/Ctrl+C cancel`));
+	const moveKeys = `${keyText("tui.select.up")}/${keyText("tui.select.down")}`;
+	const confirmKey = keyText("tui.select.confirm");
+	const cancelKey = keyText("tui.select.cancel");
+	const pageKeys = `${keyText("tui.select.pageUp")}/${keyText("tui.select.pageDown")}`;
+	const nav = question.type === "checkbox" ? `${moveKeys} move • Space toggle • ${confirmKey} next • N note` : question.type === "radio" ? `${moveKeys} move • ${confirmKey} select • N note` : `${confirmKey} next • ${keyText("tui.input.newLine")} newline`;
+	add(theme.fg("dim", `${nav} • Tab navigate • ←→ outside editor • ${pageKeys} scroll • Ctrl+H guide • ${cancelKey}/Ctrl+C cancel`));
 	add(theme.fg("accent", "─".repeat(width)));
-	return { lines, activeStart, activeEnd };
+	return { lines, activeStart, activeEnd, optionRegions, editorRegion };
 }
 
 export interface SubmitViewInput {
@@ -215,6 +235,7 @@ export function renderSubmitScreen(input: SubmitViewInput): RenderedScreen {
 	lines.push(...wrapText("Add nuance, constraints, corrections, or extra instructions.", width, { formatLine: (line) => theme.fg("muted", line) }));
 	const editorStart = lines.length;
 	appendIndented(lines, input.editorLines, width, "  ");
+	const editorRegion = { start: editorStart, end: Math.max(editorStart, lines.length - 1), indent: 2 };
 	const activeStart = editorStart + editorCursorLine(input.editorLines);
 	add("");
 	if (!input.allRequiredAnswered) {
@@ -222,10 +243,10 @@ export function renderSubmitScreen(input: SubmitViewInput): RenderedScreen {
 			question.type === "text" ? state.text.get(question.id)?.trim() : question.type === "radio" ? state.radio.has(question.id) : (state.checks.get(question.id)?.size ?? 0) > 0 || state.custom.get(question.id)?.trim()
 		)).map((question) => question.label).join(", ");
 		add(theme.fg("warning", `Required unanswered: ${missing}`));
-	} else add(theme.fg("success", "Press Enter to submit."));
+	} else add(theme.fg("success", `Press ${keyText("tui.input.submit")} to submit.`));
 	const activeEnd = Math.max(activeStart, lines.length - 1);
 	if (input.showHelp) lines.push(...renderHelp(width, theme));
-	add(theme.fg("dim", "Shift+Enter newline • Enter submit • Shift+Tab edit answers • PgUp/PgDn scroll • Esc/Ctrl+C cancel"));
+	add(theme.fg("dim", `${keyText("tui.input.newLine")} newline • ${keyText("tui.input.submit")} submit • Shift+Tab edit answers • ${keyText("tui.select.pageUp")}/${keyText("tui.select.pageDown")} scroll • ${keyText("tui.select.cancel")}/Ctrl+C cancel`));
 	add(theme.fg("accent", "─".repeat(width)));
-	return { lines, activeStart, activeEnd };
+	return { lines, activeStart, activeEnd, optionRegions: [], editorRegion };
 }

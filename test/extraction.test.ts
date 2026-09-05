@@ -1,18 +1,51 @@
 import { describe, expect, test } from "bun:test";
 import {
+	createFauxCore,
+	createProvider,
+	fauxAssistantMessage,
+	fauxToolCall,
+	InMemoryCredentialStore,
+} from "@earendil-works/pi-ai";
+import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import {
 	completeExtractionAttempt,
 	createBroadFallbackQuestion,
+	EXTRACTION_TOOL,
 	parseExtraction,
+	parseExtractionResponse,
 	resolveExtractionAttempts,
 	resolveExtractionThinking,
 	runExtractionAttempts,
 } from "../extensions/pi-rich-questions/extraction.js";
+
+function textResponse(text: string, stopReason = "stop") {
+	return { role: "assistant", content: [{ type: "text", text }], stopReason } as any;
+}
 
 describe("extraction", () => {
 	test("parses plain and fenced JSON", () => {
 		expect(parseExtraction('{"questions":[]}')).toEqual({ questions: [] });
 		expect(parseExtraction('```json\n{"title":"T","questions":[]}\n```')).toEqual({ title: "T", questions: [] });
 		expect(parseExtraction("not json")).toBeNull();
+	});
+
+	test("prefers validated submit_questions arguments and falls back to text JSON", () => {
+		const structured = parseExtractionResponse({
+			content: [{
+				type: "toolCall",
+				name: "submit_questions",
+				arguments: { title: "Structured", questions: [{ id: "q", type: "text", prompt: "Q" }] },
+			}],
+		} as any);
+		expect(structured?.title).toBe("Structured");
+
+		const fallback = parseExtractionResponse({
+			content: [
+				{ type: "toolCall", name: "submit_questions", arguments: { questions: [null] } },
+				{ type: "text", text: '{"questions":[]}' },
+			],
+		} as any);
+		expect(fallback).toEqual({ questions: [] });
 	});
 
 	test("rejects structurally malformed extracted questions and options", () => {
@@ -41,7 +74,7 @@ describe("extraction", () => {
 		} as any)).toBe("minimal");
 	});
 
-	test("inherit uses the session model with low extraction thinking, clamped to model support", async () => {
+	test("inherit uses the authenticated session model with low extraction thinking", async () => {
 		const session = {
 			provider: "session",
 			id: "main",
@@ -50,79 +83,57 @@ describe("extraction", () => {
 		} as any;
 		const result = await resolveExtractionAttempts({
 			model: session,
-			modelRegistry: {
-				async getApiKeyAndHeaders() { return { ok: true, apiKey: "key" }; },
-			},
+			modelRegistry: { hasConfiguredAuth() { return true; } },
 		} as any, { version: 1, mode: "inherit" }, "high");
 
 		expect(result.attempts).toHaveLength(1);
-		expect(result.attempts[0].model).toBe(session);
-		expect(result.attempts[0].thinking).toBe("minimal");
+		expect(result.attempts[0]).toMatchObject({ model: session, thinking: "minimal", source: "session" });
+		expect(result.attempts[0]).not.toHaveProperty("auth");
 	});
 
-	test("resolves custom credentials first and leaves session fallback auth lazy", async () => {
+	test("checks the custom model first and leaves session fallback availability lazy", async () => {
 		const configured = { provider: "custom", id: "fast", reasoning: true } as any;
 		const session = { provider: "session", id: "main", reasoning: true } as any;
-		const authCalls: string[] = [];
+		const availabilityCalls: string[] = [];
 		const result = await resolveExtractionAttempts({
 			model: session,
 			modelRegistry: {
-				find(provider: string, id: string) {
-					return provider === configured.provider && id === configured.id ? configured : undefined;
-				},
-				async getApiKeyAndHeaders(model: any) {
-					authCalls.push(model.provider);
-					return { ok: true, apiKey: `${model.provider}-key` };
+				find() { return configured; },
+				hasConfiguredAuth(model: any) {
+					availabilityCalls.push(model.provider);
+					return true;
 				},
 			},
-		} as any, {
-			version: 1,
-			mode: "custom",
-			provider: configured.provider,
-			model: configured.id,
-			thinkingLevel: "low",
-		}, "medium");
+		} as any, { version: 1, mode: "custom", provider: "custom", model: "fast", thinkingLevel: "low" }, "medium");
 
-		expect(result.warning).toBeUndefined();
 		expect(result.attempts.map((attempt) => attempt.source)).toEqual(["configured"]);
-		expect(result.attempts[0].thinking).toBe("low");
-		expect(authCalls).toEqual(["custom"]);
-
-		const fallback = await result.fallback?.();
-		expect(fallback?.source).toBe("session");
-		expect(fallback?.thinking).toBe("medium");
-		expect(authCalls).toEqual(["custom", "session"]);
+		expect(availabilityCalls).toEqual(["custom"]);
+		expect(await result.fallback?.()).toMatchObject({ source: "session", thinking: "medium" });
+		expect(availabilityCalls).toEqual(["custom", "session"]);
 	});
 
-	test("retries configured extraction failure with lazy session auth through registered provider handlers", async () => {
+	test("retries through ModelRegistry.complete and accepts structured arguments", async () => {
 		const configured = { provider: "custom", id: "fast", reasoning: true } as any;
 		const session = { provider: "session", id: "main", reasoning: true } as any;
-		const authCalls: string[] = [];
-		const streamCalls: string[] = [];
+		const availabilityCalls: string[] = [];
+		const completeCalls: any[] = [];
 		const retries: string[] = [];
 		const ctx = {
 			model: session,
 			modelRegistry: {
 				find() { return configured; },
-				async getApiKeyAndHeaders(model: any) {
-					authCalls.push(model.provider);
-					return { ok: true, apiKey: `${model.provider}-key` };
-				},
-				getRegisteredProviderConfig(provider: string) {
+				hasConfiguredAuth(model: any) { availabilityCalls.push(model.provider); return true; },
+				async complete(model: any, context: any, options: any) {
+					completeCalls.push({ model, context, options });
+					if (model.provider === "custom") throw new Error("configured failed");
 					return {
-						streamSimple(_model: any, _context: any, options: any) {
-							streamCalls.push(`${provider}:${options.apiKey}:${options.reasoning}`);
-							return {
-								result: async () => {
-									if (provider === "custom") throw new Error("configured failed");
-									return {
-										role: "assistant",
-										content: [{ type: "text", text: '{"questions":[{"id":"q","type":"text","prompt":"Q"}]}' }],
-										stopReason: "stop",
-									};
-								},
-							};
-						},
+						role: "assistant",
+						content: [{
+							type: "toolCall",
+							name: "submit_questions",
+							arguments: { questions: [{ id: "q", type: "text", prompt: "Q" }] },
+						}],
+						stopReason: "toolUse",
 					};
 				},
 			},
@@ -135,36 +146,29 @@ describe("extraction", () => {
 			thinkingLevel: "low",
 		}, "high");
 
-		expect(authCalls).toEqual(["custom"]);
 		const result = await runExtractionAttempts(ctx, resolution, "source", {
 			onRetry: (attempt) => retries.push(attempt.source),
 		});
 
 		expect(result?.questions[0].prompt).toBe("Q");
-		expect(authCalls).toEqual(["custom", "session"]);
-		expect(streamCalls).toEqual(["custom:custom-key:low", "session:session-key:high"]);
+		expect(availabilityCalls).toEqual(["custom", "session"]);
 		expect(retries).toEqual(["session"]);
+		expect(completeCalls.map((call) => `${call.model.provider}:${call.options.reasoning}`)).toEqual(["custom:low", "session:high"]);
+		expect(completeCalls[0].options).toEqual({ signal: undefined, reasoning: "low", toolChoice: "auto" });
+		expect(completeCalls[0].context.tools).toEqual([EXTRACTION_TOOL]);
+		expect(completeCalls[0].context.tools[0].constrainedSampling).toEqual({ type: "json_schema", strict: "prefer" });
 	});
 
-	test("successful custom extraction never resolves session fallback credentials", async () => {
+	test("successful custom extraction never checks the session fallback", async () => {
 		const configured = { provider: "custom", id: "fast", reasoning: true } as any;
 		const session = { provider: "session", id: "main", reasoning: true } as any;
-		const authCalls: string[] = [];
+		const availabilityCalls: string[] = [];
 		const ctx = {
 			model: session,
 			modelRegistry: {
 				find() { return configured; },
-				async getApiKeyAndHeaders(model: any) {
-					authCalls.push(model.provider);
-					return { ok: true, apiKey: "key" };
-				},
-				getRegisteredProviderConfig() {
-					return {
-						streamSimple() {
-							return { result: async () => ({ role: "assistant", content: [{ type: "text", text: '{"questions":[]}' }], stopReason: "stop" }) };
-						},
-					};
-				},
+				hasConfiguredAuth(model: any) { availabilityCalls.push(model.provider); return true; },
+				async complete() { return textResponse('{"questions":[]}'); },
 			},
 		} as any;
 		const resolution = await resolveExtractionAttempts(ctx, {
@@ -175,33 +179,85 @@ describe("extraction", () => {
 			thinkingLevel: "low",
 		}, "medium");
 		await runExtractionAttempts(ctx, resolution, "source");
-		expect(authCalls).toEqual(["custom"]);
+		expect(availabilityCalls).toEqual(["custom"]);
 	});
 
-	test("dispatches extension-registered custom models through their runtime handler", async () => {
-		const expected = { role: "assistant", content: [{ type: "text", text: "{}" }], stopReason: "stop" } as any;
-		let receivedOptions: any;
+	test("dispatches extension-registered models through the provider-aware runtime", async () => {
+		const expected = textResponse("{}");
+		let received: any;
 		const attempt = {
-			model: { provider: "custom-provider", id: "custom-model" } as any,
-			auth: { ok: true as const, apiKey: "key" },
+			model: { provider: "native-extension-provider", id: "custom-model" } as any,
 			thinking: "low" as const,
 			source: "configured" as const,
 		};
 		const result = await completeExtractionAttempt({
 			modelRegistry: {
-				getRegisteredProviderConfig() {
-					return {
-						streamSimple(_model: any, _context: any, options: any) {
-							receivedOptions = options;
-							return { result: async () => expected };
-						},
-					};
+				async complete(model: any, context: any, options: any) {
+					received = { model, context, options };
+					return expected;
 				},
 			},
-		} as any, attempt, { messages: [] }, { apiKey: "key", reasoning: "low" });
+		} as any, attempt, { messages: [] }, { reasoning: "low", toolChoice: "auto" });
 
 		expect(result).toBe(expected);
-		expect(receivedOptions).toEqual({ apiKey: "key", reasoning: "low" });
+		expect(received.model).toBe(attempt.model);
+		expect(received.options).toEqual({ reasoning: "low", toolChoice: "auto" });
+	});
+
+	test("preserves credential-resolved endpoints, header deletion markers, and provider environment", async () => {
+		const core = createFauxCore({ provider: "native-extraction", api: "native-extraction-api" });
+		let dispatched: any;
+		const provider = createProvider({
+			id: "native-extraction",
+			name: "Native extraction test",
+			baseUrl: "https://provider.invalid",
+			headers: { "x-provider": "base", "x-remove": "provider-default" },
+			auth: {
+				apiKey: {
+					name: "Native test auth",
+					async resolve() {
+						return {
+							auth: {
+								apiKey: "resolved-key",
+								baseUrl: "https://credential.invalid",
+								headers: { "x-auth": "credential", "x-remove": null },
+							},
+							env: { NATIVE_TENANT: "tenant-a" },
+						};
+					},
+				},
+			},
+			models: core.models,
+			api: {
+				stream(model, context, options) {
+					dispatched = { model, context, options };
+					return core.stream(model, context, options);
+				},
+				streamSimple: core.streamSimple,
+			},
+		});
+		core.setResponses([fauxAssistantMessage(
+			fauxToolCall("submit_questions", { questions: [{ id: "q", type: "text", prompt: "Q" }] }),
+			{ stopReason: "toolUse" },
+		)]);
+		const runtime = await ModelRuntime.create({
+			credentials: new InMemoryCredentialStore(),
+			modelsPath: null,
+			refreshOnCreate: false,
+		});
+		const registry = new ModelRegistry(runtime);
+		registry.registerProvider(provider);
+
+		const result = await runExtractionAttempts({ modelRegistry: registry } as any, {
+			attempts: [{ model: core.getModel(), thinking: "low", source: "configured" }],
+		}, "source");
+
+		expect(result?.questions[0].prompt).toBe("Q");
+		expect(dispatched.model.baseUrl).toBe("https://credential.invalid");
+		expect(dispatched.options.apiKey).toBe("resolved-key");
+		expect(dispatched.options.headers).toEqual({ "x-auth": "credential", "x-remove": null });
+		expect(dispatched.options.env).toEqual({ NATIVE_TENANT: "tenant-a" });
+		expect(dispatched.context.tools[0]).toEqual(EXTRACTION_TOOL);
 	});
 
 	test("falls back to session settings when saved model resolution fails", async () => {
@@ -210,7 +266,7 @@ describe("extraction", () => {
 			model: session,
 			modelRegistry: {
 				find() { return undefined; },
-				async getApiKeyAndHeaders() { return { ok: true, apiKey: "key" }; },
+				hasConfiguredAuth() { return true; },
 			},
 		} as any, {
 			version: 1,
@@ -222,8 +278,7 @@ describe("extraction", () => {
 
 		expect(result.warning).toContain("falling back to session settings");
 		expect(result.attempts).toHaveLength(1);
-		expect(result.attempts[0].source).toBe("session");
-		expect(result.attempts[0].thinking).toBeUndefined();
+		expect(result.attempts[0]).toMatchObject({ source: "session", thinking: undefined });
 	});
 
 	test("explains when no session fallback is available", async () => {
@@ -241,5 +296,20 @@ describe("extraction", () => {
 		expect(custom.attempts).toEqual([]);
 		expect(custom.warning).toContain("no authenticated session model");
 		expect(custom.warning).toContain("broad fallback");
+	});
+
+	test("treats an aborted response or signal as cancellation", async () => {
+		const attempt = { model: { provider: "p", id: "m" }, source: "session" } as any;
+		const aborted = await runExtractionAttempts({
+			modelRegistry: { async complete() { return textResponse("", "aborted"); } },
+		} as any, { attempts: [attempt] }, "source");
+		expect(aborted).toBeNull();
+
+		const controller = new AbortController();
+		controller.abort();
+		const cancelled = await runExtractionAttempts({
+			modelRegistry: { async complete() { throw new Error("aborted"); } },
+		} as any, { attempts: [attempt] }, "source", { signal: controller.signal });
+		expect(cancelled).toBeNull();
 	});
 });

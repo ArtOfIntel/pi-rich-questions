@@ -1,6 +1,6 @@
 {
   "name": "pi-rich-questions",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "type": "module",
   "description": "Rich interactive question forms for Pi that preserve context, tradeoffs, and complete answers.",
   "author": "ArtOfIntel",
@@ -39,11 +39,11 @@
     "typebox": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "^0.80.10",
-    "@earendil-works/pi-coding-agent": "^0.80.10",
-    "@earendil-works/pi-tui": "^0.80.10",
+    "@earendil-works/pi-ai": "0.84.4",
+    "@earendil-works/pi-coding-agent": "0.84.4",
+    "@earendil-works/pi-tui": "0.84.4",
     "bun-types": "^1.3.9",
-    "typebox": "^1.1.38",
+    "typebox": "1.3.7",
     "typescript": "^5.9.3"
   },
   "scripts": {

@@ -62,12 +62,14 @@ If the model asked questions in plain text, run **`/rich-questions`** to extract
 
 Rich forms require **Pi's interactive TUI**. RPC, JSON, and print modes receive an actionable error instead of trying to open the custom component. A model provider is only needed for `/rich-questions` extraction; direct `ask_rich_questions` forms do not require a separate extraction call.
 
+Version `0.4.0` is validated against Pi `0.84.4` and `0.85.x`. Following Pi's package guidance, host-provided Pi modules are wildcard peers so newer Pi releases install normally; the exact development lock and compatibility matrix record what has been tested. Fullscreen mouse interaction is available on Pi hosts that expose normalized mouse events; keyboard operation remains complete on the minimum tested version.
+
 ## Features
 
 | | |
 | --- | --- |
 | **🔘 Ask the right way**<br>Radio, checkbox, and freeform text questions<br>Multiple related questions in one form<br>Optional and required fields<br>Smart defaults and custom “Other” answers | **🎨 Keep the context**<br>Markdown prompts and explanations<br>Recommendations and caveats<br>Detailed option tradeoffs<br>Stable machine-readable values |
-| **✍️ Capture thoughtful answers**<br>Per-option response notes<br>Multiline text and freeform notes<br>Review before submission<br>Every option and selection returned to Pi | **🖥️ Stay comfortable in the terminal**<br>Long-form and small-terminal scrolling<br>ANSI and Unicode-safe widths<br>Explicit cancellation without partial submission<br>Built-in keyboard guide |
+| **✍️ Capture thoughtful answers**<br>Per-option response notes<br>Multiline text and freeform notes<br>Review before submission<br>Every option and selection returned to Pi | **🖥️ Stay comfortable in the terminal**<br>Long-form and small-terminal scrolling<br>Fullscreen wheel and click support<br>Configured keybinding-aware guidance<br>ANSI and Unicode-safe widths |
 
 <details>
 <summary><strong>View the complete feature list</strong></summary>
@@ -83,6 +85,8 @@ Rich forms require **Pi's interactive TUI**. RPC, JSON, and print modes receive 
 - **Multiline input:** Text area editing and additional freeform notes
 - **Review screen:** Summary step to inspect answers before submission
 - **Smart scrolling:** Height-aware viewport for long forms and small terminals
+- **Fullscreen mouse:** Wheel scrolling, clickable options/model rows, and editor cursor positioning on supported Pi hosts
+- **Configured keys:** Semantic navigation and displayed guidance follow Pi keybindings
 - **Clean cancellation:** Explicit cancellation handling without partial submission
 - **Complete record:** Echoes every presented option, selection, and note back to the model
 - **Terminal formatting:** ANSI and Unicode-safe display width handling
@@ -104,13 +108,15 @@ The first time `/rich-questions` extracts an assistant message, choose either:
 1. **Session model with low extraction thinking** (recommended). Pi clamps the level to model support.
 2. **A dedicated authenticated model** with one of its supported thinking levels.
 
-Use `/rich-questions config` to change the choice and `/rich-questions reset` to restore session-model/low-thinking behavior. If a dedicated model is unavailable or fails, extraction retries once with the current session model and session thinking. If extraction still fails, the complete assistant message is preserved in one broad multiline fallback question.
+Use `/rich-questions config` to change the choice and `/rich-questions reset` to restore session-model/low-thinking behavior. If a dedicated model is unavailable or fails, extraction retries once with the current session model and session thinking. Pi's model runtime preserves provider-native dispatch, credentials, endpoints, headers, and environment. Extraction prefers a constrained internal tool call, retains JSON text parsing for provider compatibility, and preserves the complete assistant message in one broad multiline fallback question if all attempts fail.
 
 Read [Commands and configuration](docs/commands-and-configuration.md) for storage, authentication, fallback, privacy, cost, and latency details.
 
 ## Essential keys
 
 You don't need to memorize these; it is very intuitive, and you can always press `Ctrl+H` inside the form whenever you want the built-in guide.
+
+The table shows Pi's default bindings. Navigation, confirmation, cancellation, paging, submission, and newline hints follow your configured Pi keybindings.
 
 | Key | Action |
 | --- | --- |
@@ -124,6 +130,7 @@ You don't need to memorize these; it is very intuitive, and you can always press
 | `Ctrl+H` | Toggle the in-form guide |
 | `Esc` | Leave an editor; press again outside an editor to cancel |
 | `Ctrl+C` | Cancel immediately |
+| Mouse (fullscreen) | Wheel to scroll; click options or model rows; click editors to place the cursor |
 
 The [interaction and accessibility guide](docs/interaction-and-accessibility.md) covers terminal behavior and the complete reference.
 

@@ -1,7 +1,8 @@
 import { getSupportedThinkingLevels, type Api, type Model, type ModelThinkingLevel } from "@earendil-works/pi-ai";
-import { DynamicBorder, getSelectListTheme, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { DynamicBorder, getSelectListTheme, keyText, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Input, type SelectItem, SelectList, Text } from "@earendil-works/pi-tui";
 import { EXTRACTION_CONFIG_VERSION, type ExtractionConfig, inheritExtractionConfig } from "./extraction-config.js";
+import { forwardMouse, type RichMouseEvent, type RichMouseResult } from "./tui-compat.js";
 
 const INHERIT_CHOICE = "Use session model with low extraction thinking (recommended)";
 const CUSTOM_CHOICE = "Choose a dedicated extraction model";
@@ -22,7 +23,13 @@ export function filterExtractionModels(models: Model<Api>[], query: string): Mod
 
 async function pickExtractionModel(ctx: ExtensionContext): Promise<Model<Api> | null> {
 	try {
-		await ctx.modelRegistry.refresh();
+		const result = await ctx.modelRegistry.refresh({ signal: AbortSignal.timeout(5_000) });
+		if (result.aborted) {
+			ctx.ui.notify("Model refresh timed out; showing the current model list", "warning");
+		} else if (result.errors.size) {
+			const providers = [...result.errors.keys()].sort().join(", ");
+			ctx.ui.notify(`Could not refresh ${providers}; showing the current model list`, "warning");
+		}
 	} catch (error) {
 		ctx.ui.notify(`Could not refresh models: ${(error as Error).message}; showing the current model list`, "warning");
 	}
@@ -41,10 +48,15 @@ async function pickExtractionModel(ctx: ExtensionContext): Promise<Model<Api> | 
 		const bottomBorder = new DynamicBorder((text: string) => theme.fg("accent", text));
 		const title = new Text(theme.fg("accent", theme.bold("Choose extraction model")), 1, 0);
 		const prompt = new Text(theme.fg("muted", "Search by provider, model ID, or name:"), 1, 0);
-		const help = new Text(theme.fg("dim", "Type to filter • ↑↓/PgUp/PgDn navigate • enter select • esc cancel"), 1, 0);
+		const help = new Text(theme.fg("dim", `Type to filter • ${keyText("tui.select.up")}/${keyText("tui.select.down")} and ${keyText("tui.select.pageUp")}/${keyText("tui.select.pageDown")} navigate • ${keyText("tui.select.confirm")} select • ${keyText("tui.select.cancel")} cancel`), 1, 0);
 		let filtered = models;
 		let selectedIndex = 0;
 		let list: SelectList;
+		let inputRow = 0;
+		let inputHeight = 1;
+		let listRow = 0;
+		let listHeight = 0;
+		let lastWidth = 1;
 		const pageSize = Math.max(3, Math.min(12, tui.terminal.rows - 8));
 
 		const rebuildList = () => {
@@ -56,6 +68,13 @@ async function pickExtractionModel(ctx: ExtensionContext): Promise<Model<Api> | 
 			selectedIndex = Math.max(0, Math.min(selectedIndex, items.length - 1));
 			list = new SelectList(items, pageSize, getSelectListTheme());
 			list.setSelectedIndex(selectedIndex);
+			list.onSelectionChange = (item) => {
+				selectedIndex = filtered.findIndex((model) => `${model.provider}/${model.id}` === item.value);
+			};
+			list.onSelect = (item) => {
+				const selected = filtered.find((model) => `${model.provider}/${model.id}` === item.value);
+				if (selected) done(selected);
+			};
 		};
 		const moveSelection = (delta: number, wrap = false) => {
 			if (!filtered.length) return;
@@ -66,19 +85,21 @@ async function pickExtractionModel(ctx: ExtensionContext): Promise<Model<Api> | 
 		};
 		rebuildList();
 
-		return {
+		const component = {
 			get focused() { return input.focused; },
 			set focused(value: boolean) { input.focused = value; },
 			render(width: number) {
-				return [
-					...topBorder.render(width),
-					...title.render(width),
-					...prompt.render(width),
-					...input.render(Math.max(1, width - 2)).map((line) => ` ${line}`),
-					...list.render(width),
-					...help.render(width),
-					...bottomBorder.render(width),
-				];
+				lastWidth = Math.max(1, width);
+				const topLines = topBorder.render(lastWidth);
+				const titleLines = title.render(lastWidth);
+				const promptLines = prompt.render(lastWidth);
+				const inputLines = input.render(Math.max(1, lastWidth - 2)).map((line) => ` ${line}`);
+				const listLines = list.render(lastWidth);
+				inputRow = topLines.length + titleLines.length + promptLines.length;
+				inputHeight = inputLines.length;
+				listRow = inputRow + inputHeight;
+				listHeight = listLines.length;
+				return [...topLines, ...titleLines, ...promptLines, ...inputLines, ...listLines, ...help.render(lastWidth), ...bottomBorder.render(lastWidth)];
 			},
 			invalidate() {
 				input.invalidate();
@@ -101,7 +122,42 @@ async function pickExtractionModel(ctx: ExtensionContext): Promise<Model<Api> | 
 				}
 				tui.requestRender();
 			},
+			handleMouse(event: RichMouseEvent): RichMouseResult | undefined {
+				if (event.y >= inputRow && event.y < inputRow + inputHeight) {
+					const result = forwardMouse(input, {
+						...event,
+						x: event.x - 1,
+						y: event.y - inputRow,
+						width: Math.max(1, lastWidth - 2),
+						height: inputHeight,
+					});
+					if (result) tui.requestRender();
+					return result ? { ...result, handled: true, focus: true } : undefined;
+				}
+				if (event.y < listRow || event.y >= listRow + listHeight || !filtered.length) return undefined;
+				const localEvent = { ...event, y: event.y - listRow, width: lastWidth, height: listHeight };
+				const forwarded = forwardMouse(list, localEvent);
+				if (forwarded) {
+					tui.requestRender();
+					return { ...forwarded, handled: true, focus: true };
+				}
+
+				if (event.type === "wheel" && event.wheelDelta) {
+					moveSelection(event.wheelDelta < 0 ? -1 : 1);
+					tui.requestRender();
+					return { handled: true, focus: true, render: true };
+				}
+				if (event.type !== "click" || event.button !== "left") return undefined;
+				const start = Math.max(0, Math.min(selectedIndex - Math.floor(pageSize / 2), filtered.length - pageSize));
+				const clicked = start + localEvent.y;
+				if (clicked < start || clicked >= Math.min(start + pageSize, filtered.length)) return undefined;
+				selectedIndex = clicked;
+				list.setSelectedIndex(selectedIndex);
+				done(filtered[selectedIndex]);
+				return { handled: true, focus: true, render: true };
+			},
 		};
+		return component;
 	}, {
 		overlay: true,
 		overlayOptions: { anchor: "center", width: "90%", maxHeight: "100%" },

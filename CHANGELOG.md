@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-09-06
+
+### Added
+
+- Prefer provider-enforced JSON Schema sampling for `ask_rich_questions`, while retaining safe fallback behavior on providers without strict constrained sampling.
+- Extract `/rich-questions` forms through an internal constrained `submit_questions` tool and prefer its validated arguments before falling back to JSON text parsing.
+- Add fullscreen mouse-wheel scrolling, clickable choice options, searchable-model list clicks, and mouse forwarding to Pi's model-search input and multiline Editor on hosts that expose normalized mouse events.
+- Add integration coverage for Pi's real model runtime, including a native extension provider, credential-resolved endpoints, provider environment, and `null` header-deletion markers.
+
+### Changed
+
+- Follow Pi's package guidance by declaring Pi-provided runtime modules as wildcard peers, while keeping exact Pi `0.84.4` and TypeBox `1.3.7` development locks plus an explicit `0.85.x` compatibility test target.
+- Route extraction through `ctx.modelRegistry.complete()` so Pi owns provider dispatch, authentication, resolved endpoints, headers, and provider-scoped environment.
+- Refresh dynamic model catalogs with a five-second cancellation deadline, report partial provider failures, and continue with the current cached model list.
+- Resolve semantic form navigation, confirmation, cancellation, scrolling, submission, newline guidance, and on-screen hints from Pi keybindings.
+
+### Fixed
+
+- Execute `ask_rich_questions` sequentially so concurrent interactive tool calls cannot contend for the terminal UI.
+- Remove the obsolete schema cast and legacy `@earendil-works/pi-ai/compat` extraction path.
+
 ## [0.3.2] - 2026-07-24
 
 ### Added
